@@ -150,6 +150,12 @@ def _build_summary(
     name (#196). It is **sparse**: a language that contributed no files is
     absent rather than present with a zero, so the common single-language case
     stays small and "absent means none read" is unambiguous.
+
+    ``skipped_paths`` names the skipped files rather than only counting them, so
+    a consumer can report which file lost coverage. It is the only machine-
+    readable route to those names when ``ignore = ["SAFE000"]`` silences the
+    violation, or when the file was refused before being read and produced no
+    violation at all. Always ``len(skipped_paths) == files_skipped``.
     """
     violations_list = list(violations)
     n_errors = sum(1 for v in violations_list if v.severity == "error")
@@ -161,6 +167,7 @@ def _build_summary(
         "files_checked": files_checked,
         "files_analysed": files_checked - cov.files_skipped,
         "files_skipped": cov.files_skipped,
+        "skipped_paths": [visible(p) for p in cov.skipped_paths],
         "files_checked_by_language": dict(sorted(cov.by_language.items())),
         "violations": len(violations_list),
         "errors": n_errors,

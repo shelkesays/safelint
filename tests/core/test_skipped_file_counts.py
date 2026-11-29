@@ -157,6 +157,7 @@ def test_run_counts_derive_every_number_from_the_results() -> None:
     assert counts.files_checked == 3
     assert counts.coverage.files_skipped == 1
     assert counts.coverage.by_language == {"python": 2, "rust": 1}
+    assert counts.coverage.skipped_paths == ("b.py",)
 
 
 def test_run_counts_on_an_empty_run_are_all_zero() -> None:
@@ -166,6 +167,22 @@ def test_run_counts_on_an_empty_run_are_all_zero() -> None:
     assert counts.files_checked == 0
     assert counts.coverage.files_skipped == 0
     assert counts.coverage.by_language == {}
+    assert counts.coverage.skipped_paths == ()
+
+
+def test_the_skipped_count_is_derived_from_the_paths_not_counted_twice() -> None:
+    """``len(skipped_paths) == files_skipped`` has to hold by construction.
+
+    Two independent passes over the results could disagree, and the one place a
+    consumer learns that coverage was lost is the worst place for the count and
+    the names to say different things.
+    """
+    results = [LintResult(path=f"f{i}.py", analysis_skipped=i % 2 == 0) for i in range(6)]
+
+    coverage = _RunCounts.from_results(results).coverage
+
+    assert coverage.skipped_paths == ("f0.py", "f2.py", "f4.py")
+    assert coverage.files_skipped == len(coverage.skipped_paths)
 
 
 def test_run_coverage_owns_its_mapping() -> None:
@@ -190,6 +207,7 @@ def test_run_counts_default_coverage_is_empty() -> None:
 
     assert counts.coverage.files_skipped == 0
     assert counts.coverage.by_language == {}
+    assert counts.coverage.skipped_paths == ()
 
 
 # ── end to end: the whole pipeline, which is the actual contract ─────────────
@@ -237,6 +255,33 @@ def test_lost_coverage_is_still_reported_when_safe000_is_ignored(tmp_path: Path,
     assert summary["violations"] == 0  # no SAFE000 left to count
     assert summary["files_skipped"] == 1  # the gap is still visible
     assert summary["files_analysed"] == 1
+    assert [p.rsplit("/", 1)[-1] for p in summary["skipped_paths"]] == ["bad.py"]
+
+
+def test_skipped_paths_name_a_pre_read_refusal_end_to_end(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The case with no violation to fall back on, through the real CLI.
+
+    An oversize file is refused before it is read, so it produces a stderr
+    warning and nothing else: no ``SAFE000``, nothing in ``violations``, and the
+    run exits 0. Before ``skipped_paths`` the document said one file was lost
+    without saying which, which is not enough for a CI job to report it.
+    """
+    (tmp_path / "good.py").write_text(_CLEAN_PY, encoding="utf-8")
+    (tmp_path / "huge.py").write_text("x = 1\n" * 200, encoding="utf-8")
+    config_dir = tmp_path / "cfg"
+    config_dir.mkdir()
+    # Above the clean file (~60 bytes) and below the oversize one (1,200), so
+    # exactly one file is refused and the other is genuinely analysed.
+    (config_dir / "safelint.toml").write_text('max_file_size_bytes = 500\nignore = ["test_existence", "test_coupling"]\n', encoding="utf-8")
+
+    exit_code = _run_cli(monkeypatch, ["check", str(tmp_path), "--all-files", "--config", str(config_dir), "--format", "json"])
+    document = json.loads(capsys.readouterr().out)
+    summary = document["summary"]
+
+    assert exit_code == 0  # the run "passed"
+    assert document["violations"] == []  # nothing named the file anywhere else
+    assert summary["files_analysed"] == 1  # the clean file really was read
+    assert [p.rsplit("/", 1)[-1] for p in summary["skipped_paths"]] == ["huge.py"]
 
 
 def test_an_oversize_file_counts_as_lost_coverage(tmp_path: Path) -> None:

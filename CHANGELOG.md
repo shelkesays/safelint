@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`summary.skipped_paths` in the JSON output: which files lost coverage, not just how many (#230 prerequisite).** `summary.files_skipped` has been honest about the *count* since 2.18.0, but the paths were only ever recoverable from the `SAFE000` violations, and there are two cases where those do not exist. Under `ignore = ["SAFE000"]` the violation is silenced while the gap remains, which is the configuration the whole feature was built for; and a file refused *before* it is read, meaning oversize, non-regular (a FIFO or device file), or a symlink escaping the tree, produces a stderr warning and no violation at any point. In that second case a consumer could see `files_skipped: 1`, `violations: []` and exit code 0, with no way to say which file had been dropped.
+
+  Every one of those refusals already returned a per-file result carrying the path, so this surfaces what the engine knew rather than computing anything new. `len(skipped_paths) == files_skipped` holds by construction, the count now being derived from the path tuple instead of a second pass that could disagree with it. The order is the order the run reached the files, not sorted. Paths are escaped exactly as `filepath` is, so a crafted filename cannot carry a terminal escape into whatever renders the document.
+
+  Additive, so existing consumers are unaffected: the field is a new key in `summary`, and a caller that omits the `coverage` keyword to `format_json` still sees `[]`. SARIF continues to carry none of the run-level coverage fields, for the reason already documented.
+
+  Needed by the GitHub Action in #230, which must report an unparseable file as a warning rather than skip it silently, and useful to the VSCode extension and the Claude Code skill for the same reason.
+
 ### Security
 
 - **The `RELEASE_PAT` environment gate shipped in 2.18.1 did not work, and the comment beside it claimed that it could not be bypassed (#282).** `sync-development.yml`'s job declared `environment: sync-write` so a required reviewer had to approve before any code in that job could reach the token. Deleting one line defeats it. `RELEASE_PAT` was a **repository** secret, so every job in every workflow could read it whatever environment it declared, and a dispatched copy of the job with the `environment:` line removed was handed the same token with no approval. The comment asserted the opposite, that "an environment approval is outside the workflow's control, so it can" stop that. The approval *rule* is outside the workflow's control; whether a job *opts in* to it is one line inside the workflow.

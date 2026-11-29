@@ -483,6 +483,47 @@ def test_json_summary_splits_analysed_from_checked() -> None:
     assert summary["files_analysed"] == 7
 
 
+def test_json_summary_names_the_skipped_files() -> None:
+    """The count alone cannot be acted on; a consumer needs to say *which* file.
+
+    Two cases leave no other route to the names: ``ignore = ["SAFE000"]``
+    removes the violation that would have carried them, and a file refused
+    before being read produces no violation at all, only a stderr warning.
+    """
+    out = format_json(
+        [],
+        [],
+        blocking_count=0,
+        fail_on="error",
+        files_checked=5,
+        coverage=RunCoverage(files_skipped=2, skipped_paths=("vendor/huge.py", "src/bad.c")),
+    )
+    summary = json.loads(out)["summary"]
+
+    assert summary["skipped_paths"] == ["vendor/huge.py", "src/bad.c"]  # run order, not sorted
+    assert len(summary["skipped_paths"]) == summary["files_skipped"]
+
+
+def test_json_summary_escapes_a_skipped_path() -> None:
+    """Paths come off the filesystem, so they get the same treatment as a filepath.
+
+    A crafted name could otherwise carry a terminal escape straight into
+    whatever renders the document.
+    """
+    out = format_json(
+        [],
+        [],
+        blocking_count=0,
+        fail_on="error",
+        files_checked=1,
+        coverage=RunCoverage(files_skipped=1, skipped_paths=("src/\x1b[31mred.py",)),
+    )
+    summary = json.loads(out)["summary"]
+
+    assert "\x1b" not in summary["skipped_paths"][0]
+    assert summary["skipped_paths"][0] == "src/\\x1b[31mred.py"
+
+
 def test_json_summary_emits_a_sparse_per_language_breakdown() -> None:
     """Sorted for stable output, and absent means none read rather than zero."""
     out = format_json(
@@ -512,6 +553,7 @@ def test_json_summary_coverage_defaults_keep_the_old_shape_meaningful() -> None:
     assert summary["files_skipped"] == 0
     assert summary["files_analysed"] == 4
     assert summary["files_checked_by_language"] == {}
+    assert summary["skipped_paths"] == []
 
 
 def test_sarif_ignores_the_coverage_counts_without_failing() -> None:
@@ -535,3 +577,4 @@ def test_sarif_ignores_the_coverage_counts_without_failing() -> None:
     assert doc["version"] == "2.1.0"
     assert "files_skipped" not in out
     assert "files_checked_by_language" not in out
+    assert "skipped_paths" not in out

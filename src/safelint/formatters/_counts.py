@@ -30,6 +30,14 @@ class RunCoverage:
     ``SAFE000`` violation disappears under ``ignore = ["SAFE000"]`` while the
     coverage gap it stood for does not.
 
+    ``skipped_paths`` names those same files, in the order the run reached
+    them. It exists because the count alone cannot be acted on: a consumer that
+    wants to say *which* file lost coverage has nowhere else to look in two
+    cases. Under ``ignore = ["SAFE000"]`` the violation that would have named it
+    is gone, and a file refused before it is read (oversize, non-regular, or a
+    symlink escaping the tree) never produces a violation in the first place,
+    only a stderr warning. ``len(skipped_paths) == files_skipped`` always.
+
     ``by_language`` is a sparse ``{language name: files reached}`` map (#196).
     Sparse by choice: a language that contributed nothing is absent rather
     than present with a zero, so the common single-language case stays small
@@ -39,6 +47,7 @@ class RunCoverage:
 
     files_skipped: int = 0
     by_language: Mapping[str, int] = field(default_factory=dict)
+    skipped_paths: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Take ownership of ``by_language`` as a read-only mapping.
