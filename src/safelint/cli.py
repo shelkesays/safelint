@@ -379,12 +379,18 @@ class _RunCounts:
         skipped count comes from ``LintResult.analysis_skipped`` rather than from
         counting ``SAFE000`` violations, which would read zero under
         ``ignore = ["SAFE000"]`` while the coverage gap remained.
+
+        The count is derived from the path tuple rather than counted separately,
+        so ``len(skipped_paths) == files_skipped`` holds by construction and not
+        by two passes agreeing.
         """
+        skipped = tuple(r.path for r in results if r.analysis_skipped)
         return cls(
             files_checked=len(results),
             coverage=RunCoverage(
-                files_skipped=sum(1 for r in results if r.analysis_skipped),
+                files_skipped=len(skipped),
                 by_language=_language_counts(r.path for r in results),
+                skipped_paths=skipped,
             ),
         )
 

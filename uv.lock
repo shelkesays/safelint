@@ -753,7 +753,7 @@ wheels = [
 
 [[package]]
 name = "safelint"
-version = "2.18.1"
+version = "2.19.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "tree-sitter" },
