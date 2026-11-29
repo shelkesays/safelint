@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`RELEASE_PAT` reissued as a fine-grained token (#282),** scoped to this repository alone with Contents and Workflows write, replacing a classic PAT whose scopes covered every repository the account can reach. Workflows write is not optional: a release that touches anything under `.github/workflows/`, as 2.18.1 did, has its push refused without it.
 
+### Changed
+
+- **CI: bump two pinned GitHub Actions** (folded in from Dependabot PR #288, which asked for `claude-code-action` v1.0.289; taken to the current latest so the next Dependabot round has nothing to raise): `astral-sh/setup-uv` v10.3.3 -> v10.4.0 across five pin sites, and `anthropics/claude-code-action` v1.0.271 -> v1.0.290. Still SHA-pinned. Each SHA was verified against its **dereferenced** tag object: `setup-uv`'s `v10.4.0` is a lightweight tag resolving straight to commit `1db35dd`, while `claude-code-action`'s tags are annotated, so the naive ref lookup returns the tag object and `v1.0.290` has to be dereferenced to reach commit `4411a9e` (the same trap as every previous round). The floating `v1` currently tracks v1.0.290.
+
+  `setup-uv` v10.4.0 adds a `require-checksums` input (default `false`) and fixes two things this repository does not use: PEP 440 specifier resolution in the `version` input, and Windows junction repair under `cache-python: true`. All five pin sites pass only `python-version`, so nothing here changes.
+
+  `claude-code-action` v1.0.271 -> v1.0.290 is 39 commits and largely security hardening, including two new inputs. Both defaults are the safe direction and both are no-ops for `claude-review.yml`. `allow_fork_prs` (default `false`) now skips pull requests from forks before anything is checked out; that workflow could never review one anyway, because it triggers on `pull_request` and a fork's `pull_request` event is given no secrets, so `secrets.ANTHROPIC_API_KEY` was already empty there. `restrict_untrusted_prs` (default `true`) denies commands that run code from the checkout for authors without write access, which the review prompt never needed. `anthropic_api_key`, `prompt` and `claude_args` are unchanged, so the workflow needs no edit. Workflow only - nothing in the published wheel changes.
+
 ## [2.18.1] - 2026-11-16
 
 ### Added
