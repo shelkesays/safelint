@@ -107,22 +107,46 @@ moves to the app's `<slug>[bot]` login, and keeps accepting
 `github-actions[bot]` for a while so comments already on open pull requests are
 still recognised and cleaned up.
 
-## 3. Open decisions (owner)
+## 3. Decisions (settled by the owner, 2026-11-29)
 
-- **How does `v1` get published?** The usage in #230 is `shelkesays/safelint@v1`,
-  a floating major tag, while this repository's tags are `vX.Y.Z` driven by
-  `project.version` and the branch-triggered `publish.yml`. A floating `v1` does
-  not collide with those, but someone or something has to move it. Options: move
-  it as part of the final-release job, move it by hand on action changes, or use
-  a distinct `action-v1`. Not needed before phase 2: this repository can dogfood
-  the action with `uses: ./`, and early external users can pin a commit SHA,
-  which is what this project tells everyone else to do anyway.
-- **Do action-only changes bump `project.version`?** Phases 1 and 2 need not
-  touch `src/`, and bumping would republish an identical wheel. The working
-  assumption is no bump for action-only pull requests, with the entry under
-  `[Unreleased]` riding the next release that does change the package.
-- **#232 stays parked.** It needs a hosted token service whose uptime decides
-  whether everyone's comments post, and a private key whose leak would grant
-  pull-request write on every installed repository. Worth revisiting only if the
-  bring-your-own-app option in #231 proves insufficient in practice. Registering
-  the `safelint` GitHub App name to reserve it is a separate, cheap decision.
+### Versioning and publishing: a floating `v2`, moved by hand
+
+The action is referenced as `shelkesays/safelint@v2`, a floating tag matching
+the **package major** rather than an action major of its own.
+
+- `v1` was the shape #230 originally proposed, and it is the GitHub convention,
+  but the package is at 2.x: a tag named `v1` sitting beside `v2.18.1` reads
+  like an old package release. `v2` keeps the conventional `@vN` form while
+  being unambiguous, because it sits inside the line it names.
+- **The tag is moved by hand** when the action changes, not by the release
+  workflow. Moving it from `publish.yml` would add a tag force-push to the one
+  workflow holding `RELEASE_PAT`, which is the last place to add surface right
+  after #282.
+- **Action-only pull requests do not bump `project.version`.** They touch no
+  `src/`, so a bump would republish an identical wheel. The entry goes under
+  `[Unreleased]` and the `v2` tag move is how the change ships.
+
+Those two halves have to be decided together. Pinning users to `@vX.Y.Z` with no
+floating tag, while action-only changes do not bump the version, would leave an
+action fix unable to reach anyone until the next package release.
+
+It works because the checked-out commit supplies only the action logic: safelint
+itself installs from PyPI through the `safelint-version` input, so which commit
+`v2` points at does not determine which linter runs.
+
+A breaking change to the action's inputs would land with the package's 3.x,
+already planned as the Rust rewrite.
+
+### The `safelint` GitHub App name: reserve it
+
+Registered to hold the name, with nothing built on it. Separable from #232,
+which is what would need the private key and the hosted token service. A tool
+that lints other people's code having its name taken by a stranger is the
+avoidable outcome here.
+
+### Still parked: #232
+
+It needs a hosted token service whose uptime decides whether everyone's comments
+post, and a private key whose leak would grant pull-request write on every
+installed repository. Revisit only if the bring-your-own-app route in #231
+proves insufficient in practice.
