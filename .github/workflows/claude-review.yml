@@ -24,6 +24,23 @@ jobs:
       pull-requests: write # post inline review comments
       id-token: write # required by claude-code-action
     steps:
+      # claude-code-action gained `allow_fork_prs` (default false) in v1.0.290,
+      # which refuses a fork pull request, warns, and returns WITHOUT an error.
+      # The job would then report success with no comments, which reads as a
+      # clean review (CodeRabbit on #289). Setting `allow_fork_prs: true` is not
+      # the fix: GitHub does not pass secrets to a fork's `pull_request` event,
+      # so ANTHROPIC_API_KEY is empty there and the review cannot run either way.
+      # Refuse it here instead, loudly, because the label is a deliberate human
+      # request and the human needs to learn it will not be honoured.
+      #
+      # First step on purpose: nothing below it needs to fetch a fork's code to
+      # know the answer, so the refusal lands before the checkout.
+      - name: Refuse a fork pull request loudly
+        if: github.event.pull_request.head.repo.fork
+        run: |
+          echo "::error::claude-review cannot run on a pull request from a fork. GitHub withholds secrets from a fork's pull_request event, so ANTHROPIC_API_KEY is unavailable and no review can happen. Review it locally with /code-review instead."
+          exit 1
+
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

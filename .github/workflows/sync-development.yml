@@ -174,11 +174,13 @@ jobs:
           MAIN=$(git rev-parse origin/main)
 
           # Fail loudly rather than attempt an anonymous read-then-push: an
-          # empty PAT means the `release-write` environment lost the secret or
-          # its branch policy rejected this ref, and the resulting
-          # authentication error would name neither.
+          # empty PAT means the `release-write` environment is not providing the
+          # secret, and the resulting authentication error would not say so. A
+          # branch-policy rejection is NOT a cause - a disallowed ref stops the
+          # job before any step runs, so a dispatch from anything other than
+          # main fails there and never reaches this line.
           if [ -z "$RELEASE_PAT" ]; then
-            echo "::error::RELEASE_PAT is empty. Check that the release-write environment still holds it and that its deployment branch policy admits this ref (it admits main only, so dispatch this workflow from main)."
+            echo "::error::RELEASE_PAT is empty, so the release-write environment is not providing it. Check that the environment still holds the secret."
             exit 1
           fi
 
