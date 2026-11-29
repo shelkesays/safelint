@@ -18,8 +18,8 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING
 
 import pytest
 
@@ -27,10 +27,6 @@ from safelint.cli import _language_counts, _RunCounts, main
 from safelint.core.config import DEFAULTS, deep_merge
 from safelint.core.engine import LintResult, SafetyEngine
 from safelint.formatters import RunCoverage
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 _BROKEN_PY = "def broken(\n"
@@ -255,7 +251,7 @@ def test_lost_coverage_is_still_reported_when_safe000_is_ignored(tmp_path: Path,
     assert summary["violations"] == 0  # no SAFE000 left to count
     assert summary["files_skipped"] == 1  # the gap is still visible
     assert summary["files_analysed"] == 1
-    assert [p.rsplit("/", 1)[-1] for p in summary["skipped_paths"]] == ["bad.py"]
+    assert [Path(p).name for p in summary["skipped_paths"]] == ["bad.py"]
 
 
 def test_skipped_paths_name_a_pre_read_refusal_end_to_end(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -281,7 +277,7 @@ def test_skipped_paths_name_a_pre_read_refusal_end_to_end(tmp_path: Path, capsys
     assert exit_code == 0  # the run "passed"
     assert document["violations"] == []  # nothing named the file anywhere else
     assert summary["files_analysed"] == 1  # the clean file really was read
-    assert [p.rsplit("/", 1)[-1] for p in summary["skipped_paths"]] == ["huge.py"]
+    assert [Path(p).name for p in summary["skipped_paths"]] == ["huge.py"]
 
 
 def test_an_oversize_file_counts_as_lost_coverage(tmp_path: Path) -> None:
