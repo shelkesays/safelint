@@ -141,11 +141,21 @@ jobs:
           PRERELEASE: ${{ needs.gate.outputs.prerelease }}
           # Finals push the CHANGELOG date-stamp commit to protected main, which
           # the run's own token cannot do (it is not in the ruleset's bypass
-          # list), so that path needs RELEASE_PAT. Being an environment secret of
-          # `release-write`, it resolves ONLY on the final path, where this job
-          # deploys there - on the RC path it is empty by construction rather
-          # than by convention. Passed as an env var + explicit URL, never
-          # persisted.
+          # list), so that path needs RELEASE_PAT.
+          #
+          # It resolves from the `release-write` environment this job declares on
+          # the final path. On the RC path the job declares `pypi-rc`, which does
+          # not define it, so the value is empty - but ONLY while no repository
+          # secret of the same name exists. A repository secret is visible to
+          # every job whatever environment it declares, and would be resolved
+          # here as a fallback, handing the RC path the long-lived token.
+          #
+          # An earlier version of this comment said the RC path was empty "by
+          # construction", which was wrong while that repository copy still
+          # existed (CodeRabbit on #289). Keep RELEASE_PAT out of the repository
+          # secrets; that is what makes the statement above true.
+          #
+          # Passed as an env var + explicit URL, never persisted.
           RELEASE_PAT: ${{ secrets.RELEASE_PAT }}
           # RCs only push a tag, and no ruleset targets tags, so the run's own
           # ephemeral token is enough and no long-lived credential is exposed to
@@ -159,10 +169,12 @@ jobs:
           COMMITTED=false
           if [ "$PRERELEASE" = "false" ]; then
             # Fail loudly rather than attempt an anonymous push: an empty PAT
-            # here means the environment lost the secret or its branch policy
-            # rejected this ref, and a bare authentication error says neither.
+            # here means the environment is not providing the secret, and a bare
+            # authentication error would not say so. A branch-policy rejection is
+            # NOT a cause - that stops the job before any step runs, so this line
+            # could never be reached by it.
             if [ -z "$RELEASE_PAT" ]; then
-              echo "::error::RELEASE_PAT is empty on the final path. Check that the release-write environment still holds it and that its deployment branch policy admits main."
+              echo "::error::RELEASE_PAT is empty on the final path, so the release-write environment is not providing it. Check that the environment still holds the secret."
               exit 1
             fi
             PUSH_TOKEN="$RELEASE_PAT"
