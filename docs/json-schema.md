@@ -19,6 +19,7 @@ The *set of possible rule codes* has expanded as new languages landed (Java + th
     "files_checked": 12,
     "files_analysed": 11,
     "files_skipped": 1,
+    "skipped_paths": ["vendor/generated.py"],
     "files_checked_by_language": { "python": 9, "rust": 3 },
     "violations": 4,
     "errors": 2,
@@ -48,6 +49,7 @@ Aggregated counts across the whole run. All counts are integers ≥ 0.
 | `files_checked` | int | Number of files the engine attempted to lint after exclusions. **Unchanged meaning**: this counts everything reached, including files that then failed to parse. |
 | `files_analysed` | int | `files_checked - files_skipped`: the files that rules actually ran against. **This is the coverage number.** *Since 2.18.0.* |
 | `files_skipped` | int | Files that were reached but could not be turned into a usable tree, so **no rule ran against them**. A parse failure (or an unreadable file) removes a file from analysis entirely, and this is the only place the run says so. Non-zero means your coverage is lower than `files_checked` suggests. It stays accurate under `ignore = ["SAFE000"]`, which silences the violation but not the gap. *Since 2.18.0.* |
+| `skipped_paths` | string[] | The files `files_skipped` counts, in the order the run reached them (not sorted). The **only** machine-readable route to those names in two cases: under `ignore = ["SAFE000"]` the violation that would have carried them is gone, and a file refused before being read (oversize, non-regular, or a symlink escaping the tree) never produces a violation at all, only a stderr warning. `len(skipped_paths) == files_skipped` always, by construction. Escaped the same way `filepath` is, so a crafted filename cannot carry a terminal escape into whatever renders the document. Empty list when nothing was skipped. *Since 2.19.0.* |
 | `files_checked_by_language` | `{language: int}` | Per-language breakdown of `files_checked`, keyed by the names `--language` accepts (`python`, `rust`, `c`, ...). **Sparse**: a language that contributed no files is absent rather than present with a zero, so absent means none read. Sorted alphabetically. Lets a consumer assert "this run did read my Go" instead of inferring it from a polyglot total. *Since 2.18.0.* |
 | `violations` | int | Active violations (i.e. `len(top.violations)`). |
 | `errors` | int | Count of active violations with `severity == "error"`. |
@@ -61,7 +63,13 @@ Aggregated counts across the whole run. All counts are integers ≥ 0.
 
 `files_checked` on its own overstates what was analysed, which is what [#175](https://github.com/shelkesays/safelint/issues/175) was filed about. A file that fails to parse is read, counted, and then skipped by every rule, so a run can report `files_checked: 1101` with a quarter of that never analysed (measured on real C projects: see [Parse coverage](languages/c.md#parse-coverage-the-preprocessor-limit)).
 
-For a coverage assertion in CI, use `files_analysed` and treat a non-zero `files_skipped` as a signal rather than noise. To **fail** the job when anything was skipped, let `jq -e` set the exit status and do not swallow it:
+For a coverage assertion in CI, use `files_analysed` and treat a non-zero `files_skipped` as a signal rather than noise. To name the files rather than only count them, read `skipped_paths`:
+
+```bash
+safelint check . --all-files --format json | jq -r '.summary.skipped_paths[]'
+```
+
+To **fail** the job when anything was skipped, let `jq -e` set the exit status and do not swallow it:
 
 ```bash
 set -o pipefail
@@ -78,7 +86,7 @@ skipped=$(safelint check . --all-files --format json | jq '.summary.files_skippe
 
 Note that appending `|| echo ...` to the first form turns it into the second: `||` substitutes its own exit status, so the check can no longer fail the job.
 
-**SARIF does not carry these three fields.** SARIF has no natural home for run-level counts, and inventing a `properties` bag entry would be a safelint-specific extension no SARIF consumer reads. The parse failures are normally present in SARIF as ordinary `SAFE000` results, so only the aggregate is JSON-only. **Two exceptions where SARIF genuinely cannot show the gap:** under `ignore = ["SAFE000"]` there is no result to carry, and a file refused before reading (oversize, or a symlink escaping the tree) produces a stderr warning rather than any result at all. If lost coverage has to be visible to a SARIF consumer, read `files_skipped` from a parallel JSON run.
+**SARIF does not carry these four fields.** SARIF has no natural home for run-level counts, and inventing a `properties` bag entry would be a safelint-specific extension no SARIF consumer reads. The parse failures are normally present in SARIF as ordinary `SAFE000` results, so only the aggregate is JSON-only. **Two exceptions where SARIF genuinely cannot show the gap:** under `ignore = ["SAFE000"]` there is no result to carry, and a file refused before reading (oversize, or a symlink escaping the tree) produces a stderr warning rather than any result at all. If lost coverage has to be visible to a SARIF consumer, read `files_skipped` from a parallel JSON run.
 
 ### `violations` *(array of Violation)*
 
