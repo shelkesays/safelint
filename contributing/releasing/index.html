@@ -2516,12 +2516,26 @@ when <strong>all</strong> of these hold, otherwise it skips:</p>
 <h2 id="one-time-setup-maintainers">One-time setup (maintainers)<a class="headerlink" href="#one-time-setup-maintainers" title="Permanent link">#</a></h2>
 <p>Already configured for this repo; documented here for reference and for forks:</p>
 <ul>
-<li><strong><code>RELEASE_PAT</code></strong> secret - a fine-grained PAT (<code>contents: write</code>) used to push
-  the tag / date-stamp commit to protected <code>main</code> and to force-push
-  <code>development</code>. Its actor must be in the branch-ruleset bypass list.</li>
+<li><strong><code>release-write</code> environment</strong> - holds the <code>RELEASE_PAT</code> secret, with a
+  deployment branch policy admitting <strong><code>main</code> only</strong> and no reviewer rule. The
+  scoping is the protection, not a convention: a job cannot read the token
+  without declaring this environment, and declaring it only works on a run whose
+  ref is <code>main</code>, which is a reviewed commit. Keep the token here rather than in
+  the repository secrets, or every workflow in every ref can read it again
+  (#282).</li>
+<li><strong><code>RELEASE_PAT</code></strong> - a fine-grained PAT on <code>release-write</code>, scoped to this
+  repository, with <strong>Contents: read and write</strong> <em>and</em> <strong>Workflows: read and
+  write</strong>. Contents pushes the tag / date-stamp commit to protected <code>main</code> and
+  force-pushes <code>development</code>; Workflows is needed because a release that touches
+  anything under <code>.github/workflows/</code> has its push refused without it. Its actor
+  must be in the branch-ruleset bypass list. Fine-grained tokens expire (one year
+  maximum), and GitHub mails a warning seven days ahead.</li>
 <li><strong><code>pypi</code> environment</strong> - with a required-reviewer protection rule (the final
   release gate).</li>
-<li><strong><code>pypi-rc</code> environment</strong> - no protection rule (hands-off RC publishing).</li>
+<li><strong><code>pypi-rc</code> environment</strong> - no protection rule (hands-off RC publishing). The
+  <code>build</code> job also declares it on the RC path, as the no-gate counterpart to
+  <code>release-write</code>: RCs push only a tag, which the run's own token can do, so no
+  long-lived credential is exposed to them.</li>
 <li><strong>PyPI Trusted Publishing</strong> - the trusted-publisher entry (or entries) must
   trust the <code>publish.yml</code> workflow from <strong>both</strong> the <code>pypi</code> and <code>pypi-rc</code>
   environments (leave the Environment field blank for one entry, or add a second
