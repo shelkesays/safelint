@@ -49,6 +49,8 @@ GitHub displays at most 10 error and 10 warning annotations per step. The job su
 
 A file SafeLint reached but could not parse or read has had **no rule run against it**. The action reports each one as a warning annotation on the file and lists it in the summary, rather than letting it pass as clean. Naming the files needs SafeLint 2.19.0 or later; with an older `safelint-version` the action still warns, with a count only.
 
+The same warning covers a changed file whose name has a control character, a double quote or a backslash in it. Git quotes such a name when it lists changes, SafeLint cannot find the file from the quoted form, and so nothing lints it. Names outside ASCII (`naïve.py`) are not affected: the action turns that part of git's quoting off for the run.
+
 A skipped file does not fail the job on its own account.
 
 ## Inputs
@@ -59,7 +61,8 @@ Every input is optional.
 |---|---|---|
 | `fail-on` | the repository's configured `fail_on` | Lowest severity that fails the job: `error` or `warning`. Matches `fail_on` in `safelint.toml` and the CLI's `--fail-on`; when left empty, the configured value applies, which itself defaults to `error`. |
 | `base` | the pull request's base | Branch, tag or commit to compare against. **Required when the workflow is not triggered by a pull request.** |
-| `config` | discovered | Path to a configuration file, or to the directory holding one. Left empty, SafeLint finds `safelint.toml` or `[tool.safelint]` in `pyproject.toml` from the repository root as it does on the command line. |
+| `path` | the workspace root | Directory of the checkout, relative to the workspace. Set it to the same value when `actions/checkout` was given a `path`. |
+| `config` | discovered | Path to a configuration file, or to the directory holding one, relative to the repository root. Left empty, SafeLint finds `safelint.toml` or `[tool.safelint]` in `pyproject.toml` from the repository root as it does on the command line. |
 | `languages` | `all` | Comma-separated grammar extras to install, such as `python,typescript`. Narrowing it makes the install smaller, and nothing else: a changed file whose grammar was left out is not linted, and if that is true of every changed source file the job fails with SafeLint's own "no files linted" error instead of passing. |
 | `safelint-version` | latest stable | Exact SafeLint version to install from PyPI, such as `2.19.0`. Pin it when the job has to be reproducible. |
 
@@ -111,6 +114,7 @@ To pin the action itself, use a full commit sha in place of `v2`, as you would f
 
 ## What the action does to the checkout
 
+- SafeLint always runs from the root of the repository, so the whole change is linted whatever directory the job is in.
 - It installs [uv](https://docs.astral.sh/uv/) if the job does not already have it, and uses uv to run SafeLint in an isolated environment. A uv that an earlier step set up is left as it is.
 - While SafeLint runs, `HEAD` is soft-reset to the merge base so the change is visible as uncommitted work (that is what SafeLint's git-modified mode and `test_coupling` read). No file in the working tree is touched, and `HEAD` is put back afterwards, including when the run fails.
 - A shallow checkout stays shallow: the one base commit is fetched at depth 1.
