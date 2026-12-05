@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from safelint.core import _diagnostics
+
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -126,6 +128,7 @@ def test_read_inputs_defaults() -> None:
     assert inputs.base == ""
     assert inputs.config == ""
     assert inputs.requirement == "safelint[all]"
+    assert inputs.path == ""
 
 
 def test_read_inputs_reads_every_value() -> None:
@@ -138,9 +141,10 @@ def test_read_inputs_reads_every_value() -> None:
             "INPUT_SAFELINT_VERSION": "2.19.0rc1",
             "SAFELINT_PR_BASE_SHA": "abc",
             "SAFELINT_PR_HEAD_SHA": "def",
+            "INPUT_PATH": " checkout ",
         }
     )
-    assert inputs == action.Inputs("warning", "main", "cfg/safelint.toml", "safelint[python,rust,go]==2.19.0rc1", "abc", "def")
+    assert inputs == action.Inputs("warning", "main", "cfg/safelint.toml", "safelint[python,rust,go]==2.19.0rc1", "abc", "def", "checkout")
 
 
 @pytest.mark.parametrize(
@@ -336,6 +340,35 @@ def test_safelint_command_without_uv(monkeypatch: pytest.MonkeyPatch) -> None:
         action.safelint_command(_inputs())
 
 
+def test_safelint_env_turns_quoting_off_and_keeps_what_was_there() -> None:
+    env = action.safelint_env({"HOME": "/h", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "c"})
+    assert env["HOME"] == "/h"
+    assert env["GIT_CONFIG_COUNT"] == "2"
+    assert env["GIT_CONFIG_KEY_0"] == "a.b"
+    assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("core.quotePath", "false")
+    assert env["PYTHONUTF8"] == "1"
+
+
+def test_safelint_env_survives_a_count_that_is_not_a_number() -> None:
+    assert action.safelint_env({"GIT_CONFIG_COUNT": "many"})["GIT_CONFIG_COUNT"] == "1"
+
+
+@pytest.mark.parametrize(
+    ["path", "expected"],
+    (
+        ["plain.py", False],
+        ["na\u00efve.py", False],
+        ["spa ce.py", False],
+        ["ta\tb.py", True],
+        ['qu"ote.py', True],
+        ["back\\slash.py", True],
+        ["del\x7f.py", True],
+    ),
+)
+def test_git_quotes(path: str, *, expected: bool) -> None:
+    assert action.git_quotes(path) is expected
+
+
 def test_check_passes_the_inputs_through_and_relays_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     echo = _python("import json, sys; print('::error::forged', file=sys.stderr); print(json.dumps({'argv': sys.argv[1:]}))")
     document = action._check(echo, _inputs(fail_on="warning", config="-cfg"), tmp_path)
@@ -366,8 +399,7 @@ def test_check_when_the_command_cannot_start(tmp_path: Path) -> None:
         action._check([str(tmp_path.joinpath("no-such-binary"))], _inputs(), tmp_path)
 
 
-def test_run_safelint_stages_the_change_and_restores_head(project: _Project, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(project.root)
+def test_run_safelint_stages_the_change_and_restores_head(project: _Project) -> None:
     staged = _python(
         "import json, subprocess; print(json.dumps({'staged': subprocess.run(['git', 'diff', '--cached', '--name-only', '--no-renames'], capture_output=True, text=True).stdout.split()}))"
     )
@@ -377,32 +409,54 @@ def test_run_safelint_stages_the_change_and_restores_head(project: _Project, mon
     assert _git(project.root, "status", "--porcelain") == ""
 
 
-def test_run_safelint_restores_head_when_the_run_fails(project: _Project, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(project.root)
+def test_run_safelint_restores_head_when_the_run_fails(project: _Project) -> None:
     with pytest.raises(action.ActionError):
         action.run_safelint(project.repo, _python("import sys; sys.exit(3)"), _inputs(), project.base)
     assert _git(project.root, "rev-parse", "HEAD") == project.merge
 
 
-def test_run_safelint_leaves_head_alone_when_nothing_is_ahead(project: _Project, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(project.root)
+def test_run_safelint_leaves_head_alone_when_nothing_is_ahead(project: _Project) -> None:
     document = action.run_safelint(project.repo, _python("print('{}')"), _inputs(), project.merge)
     assert document == {}
     assert _git(project.root, "rev-parse", "HEAD") == project.merge
 
 
+def test_run_safelint_runs_from_the_repository_root(project: _Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    sub = project.root.joinpath("pkg")
+    sub.mkdir()
+    monkeypatch.chdir(sub)
+    document = action.run_safelint(project.repo, _python("import json, os; print(json.dumps({'cwd': os.getcwd()}))"), _inputs(), project.base)
+    assert Path(document["cwd"]).resolve() == project.repo.root
+
+
 # ── Selecting what the change is responsible for ──────────────────────────────
 
 
-def test_repo_path_from_a_subdirectory(tmp_path: Path) -> None:
+def test_repo_path_is_relative_to_the_root(tmp_path: Path) -> None:
     repo = action.Repo("git", tmp_path)
-    assert action.repo_path(repo, tmp_path.joinpath("pkg"), "mod.py") == "pkg/mod.py"
+    assert action.repo_path(repo, "pkg/mod.py") == "pkg/mod.py"
+    assert action.repo_path(repo, str(tmp_path.joinpath("pkg", "mod.py"))) == "pkg/mod.py"
 
 
 def test_repo_path_outside_the_repository_is_left_alone(tmp_path: Path) -> None:
     repo = action.Repo("git", tmp_path.joinpath("repo"))
     outside = str(tmp_path.joinpath("elsewhere", "x.py"))
-    assert action.repo_path(repo, tmp_path.joinpath("repo"), outside) == outside
+    assert action.repo_path(repo, outside) == outside
+
+
+def test_shown_table_matches_what_safelint_prints() -> None:
+    assert action.Shown.TABLE == _diagnostics._CONTROL_TRANSLATION
+
+
+def test_shown_names_follow_safelint_for_an_awkward_filename() -> None:
+    changes = {"plain.py": action.Change("M"), "odd\x1b\u202e.py": action.Change("A")}
+    assert action.shown_names(changes) == {"plain.py": "plain.py", "odd\\x1b\\u202e.py": "odd\x1b\u202e.py"}
+
+
+def test_shown_names_refuse_two_files_that_print_alike() -> None:
+    changes = {"a\x01.py": action.Change("A"), "a\\x01.py": action.Change("M")}
+    with pytest.raises(action.ActionError, match="cannot be told apart"):
+        action.shown_names(changes)
 
 
 def test_parse_finding_coerces_a_loose_entry() -> None:
@@ -555,10 +609,10 @@ def test_emit_warns_once_when_skips_are_only_counted(capsys: pytest.CaptureFixtu
 # ── End to end ────────────────────────────────────────────────────────────────
 
 
-def _run_main(project: _Project, monkeypatch: pytest.MonkeyPatch, **env: str) -> int:
-    """Run ``main`` in *project* with the real safelint standing in for the installed one."""
-    monkeypatch.chdir(project.root)
-    for name in ("INPUT_FAIL_ON", "INPUT_BASE", "INPUT_CONFIG", "INPUT_LANGUAGES", "INPUT_SAFELINT_VERSION", "GITHUB_STEP_SUMMARY"):
+def _run_main(project: _Project, monkeypatch: pytest.MonkeyPatch, *, cwd: Path | None = None, **env: str) -> int:
+    """Run ``main`` in *project* (or from *cwd*) with the real safelint standing in for the installed one."""
+    monkeypatch.chdir(cwd or project.root)
+    for name in ("INPUT_FAIL_ON", "INPUT_BASE", "INPUT_CONFIG", "INPUT_LANGUAGES", "INPUT_SAFELINT_VERSION", "INPUT_PATH", "GITHUB_STEP_SUMMARY"):
         monkeypatch.delenv(name, raising=False)
     for name, value in project.env(**env).items():
         monkeypatch.setenv(name, value)
@@ -630,4 +684,35 @@ def test_main_turns_a_setup_failure_into_one_error(tmp_path: Path, monkeypatch: 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("INPUT_FAIL_ON", "error")
     assert action.main() == action.ExitCode.FAILED
-    assert capsys.readouterr().out.startswith("::error title=safelint action::the working directory is not a git repository")
+    out = capsys.readouterr().out
+    assert out.startswith("::error title=safelint action::")
+    assert "is not a git repository" in out
+    assert "`path` input" in out
+
+
+def test_main_finds_a_checkout_made_somewhere_else(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _run_main(project, monkeypatch, cwd=project.root.parent, INPUT_PATH=project.root.name) == action.ExitCode.BLOCKING
+    assert "::error file=new.py,line=4,endLine=5,title=SAFE201 bare_except::" in capsys.readouterr().out
+
+
+def test_main_lints_a_file_with_a_name_git_would_quote(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _git(project.root, "checkout", "-q", "-b", "names", project.base)
+    _write(project.root, "na\u00efve.py", _BARE)
+    _write(project.root, "bi\u202edi.py", _BARE)
+    _commit(project.root, "names outside ASCII")
+    assert _run_main(project, monkeypatch, INPUT_BASE=project.base) == action.ExitCode.BLOCKING
+    out = capsys.readouterr().out
+    assert "::error file=na\u00efve.py,line=4,endLine=5,title=SAFE201 bare_except::" in out
+    # safelint prints the bidi override as an escape; the finding still lands on the file.
+    assert "::error file=bi\\u202edi.py,line=4,endLine=5,title=SAFE201 bare_except::" in out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a Windows filename cannot carry a control character")
+def test_main_names_a_file_safelint_cannot_be_shown(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _git(project.root, "checkout", "-q", "-b", "hidden", project.base)
+    _write(project.root, "odd\x01.py", _BARE)
+    _commit(project.root, "a name git always quotes")
+    assert _run_main(project, monkeypatch, INPUT_BASE=project.base) == action.ExitCode.CLEAN
+    out = capsys.readouterr().out
+    assert "::warning file=odd\\x01.py,title=safelint could not analyse this file::" in out
+    assert "1 changed file(s) could not be analysed." in out
