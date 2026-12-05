@@ -466,13 +466,35 @@ def shown_names(changes: Mapping[str, Change]) -> dict[str, str]:
     rather than attribute one file's findings to the other.
     """
     names: dict[str, str] = {}
+    seen: set[str] = set()
     for path in changes:
         shown = path.translate(Shown.TABLE)
-        if shown in names:
+        if _slashed(shown) in seen:
             msg = f"two changed files are both printed as {shown!r} and cannot be told apart; rename one of them"
             raise ActionError(msg)
+        seen.add(_slashed(shown))
         names[shown] = path
     return names
+
+
+def _slashed(path: str) -> str:
+    """Return *path* with every backslash as a slash.
+
+    The backslash of an escape safelint printed and the backslash of a Windows
+    separator look the same in its output, so names are compared in this form.
+    """
+    return path.replace("\\", "/")
+
+
+def path_matcher(repo: Repo, names: Mapping[str, str]) -> Callable[[str], str]:
+    """Return the function that turns a path safelint printed into the changed file's shown name."""
+    by_slashed = {_slashed(shown): shown for shown in names}
+
+    def match(filepath: str) -> str:
+        path = repo_path(repo, filepath)
+        return by_slashed.get(_slashed(path), path)
+
+    return match
 
 
 def _int_or_none(value: object) -> int | None:
@@ -641,7 +663,7 @@ def lint_changed_lines(inputs: Inputs) -> Report:
             cache[shown] = added_ranges(repo, base, names[shown], changes[names[shown]])
         return cache[shown]
 
-    report = build_report(document, {shown: changes[path] for shown, path in names.items()}, lookup, lambda filepath: repo_path(repo, filepath))
+    report = build_report(document, {shown: changes[path] for shown, path in names.items()}, lookup, path_matcher(repo, names))
     # safelint never saw these, so its own count of skipped files leaves them out.
     hidden = sorted(shown for shown, path in names.items() if git_quotes(path))
     report.skipped_paths.extend(hidden)

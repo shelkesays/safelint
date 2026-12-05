@@ -453,10 +453,18 @@ def test_shown_names_follow_safelint_for_an_awkward_filename() -> None:
     assert action.shown_names(changes) == {"plain.py": "plain.py", "odd\\x1b\\u202e.py": "odd\x1b\u202e.py"}
 
 
-def test_shown_names_refuse_two_files_that_print_alike() -> None:
-    changes = {"a\x01.py": action.Change("A"), "a\\x01.py": action.Change("M")}
+@pytest.mark.parametrize("twin", ("a\\x01.py", "a/x01.py"))
+def test_shown_names_refuse_two_files_that_print_alike(twin: str) -> None:
+    changes = {"a\x01.py": action.Change("A"), twin: action.Change("M")}
     with pytest.raises(action.ActionError, match="cannot be told apart"):
         action.shown_names(changes)
+
+
+@pytest.mark.parametrize("printed", ("bi\\u202edi.py", "bi/u202edi.py"))
+def test_path_matcher_reads_an_escape_and_a_windows_separator_alike(tmp_path: Path, printed: str) -> None:
+    match = action.path_matcher(action.Repo("git", tmp_path), {"bi\\u202edi.py": "bi\u202edi.py"})
+    assert match(printed) == "bi\\u202edi.py"
+    assert match("other.py") == "other.py"
 
 
 def test_parse_finding_coerces_a_loose_entry() -> None:
