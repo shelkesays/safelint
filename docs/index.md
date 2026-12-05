@@ -68,6 +68,7 @@ Pick the extras that match the languages you actually lint. Every grammar ships 
 
 - **[Configuration](configuration/index.md)**: every CLI flag, every rule, every TOML option. Start here once you've installed.
 - **[Pre-commit](pre-commit.md)**: drop a 10-line block into `.pre-commit-config.yaml` and SafeLint runs on every `git commit`.
+- **[GitHub Action](github-action.md)**: one workflow step that lints the lines a pull request changed and annotates them.
 - **[AI client integrations](ai-clients/index.md)**: install the skill into Claude Code / Cursor / 10 other agents with one command, then ask "run safelint" in the chat.
 - **[JSON output schema](json-schema.md)**: for editor and plugin authors building on top of `safelint --format json`.
 - **[Contributing](contributing/index.md)**: three contribution paths (rule, AI client, language), each with its own walkthrough.

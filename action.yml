@@ -1,0 +1,84 @@
+name: safelint
+description: Lint the lines a pull request changed with safelint, as annotations and a job summary.
+author: Rahul Shelke
+
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  fail-on:
+    description: >-
+      Lowest severity that fails the job: `error` or `warning`. Left empty, the
+      `fail_on` from the repository's safelint configuration applies (which
+      itself defaults to `error`).
+    required: false
+    default: ""
+  base:
+    description: >-
+      Branch, tag or commit to compare against. Left empty, the pull request's
+      base is used. Required when the workflow is not triggered by a pull
+      request.
+    required: false
+    default: ""
+  config:
+    description: >-
+      Path to a safelint configuration file, or to the directory holding one.
+      Left empty, safelint discovers `safelint.toml` or `pyproject.toml` from the
+      repository root as usual.
+    required: false
+    default: ""
+  languages:
+    description: >-
+      Comma-separated grammar extras to install, such as `python,typescript`.
+      The default installs every supported language.
+    required: false
+    default: all
+  safelint-version:
+    description: >-
+      Exact safelint version to install from PyPI, such as `2.19.0`. Left empty,
+      the latest stable release is used.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # A caller who already set uv up keeps their version of it: installing a
+    # second one would change what every later step in their job resolves.
+    - name: Look for uv
+      id: uv
+      shell: bash
+      run: |
+        if command -v uv >/dev/null 2>&1; then
+          echo "present=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Install uv
+      if: steps.uv.outputs.present != 'true'
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      with:
+        # Nothing here is worth a cache entry in the caller's repository, and
+        # the problem matchers would annotate the caller's own later steps.
+        enable-cache: false
+        add-problem-matchers: false
+
+    - name: Lint the changed lines
+      shell: bash
+      # Every input reaches the script through the environment, never through
+      # inline `${{ }}` expansion. An input can carry shell metacharacters, and
+      # an inline expansion would splice them into the script before bash sees
+      # a quote (template injection). The script validates each value itself.
+      env:
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_LANGUAGES: ${{ inputs.languages }}
+        INPUT_SAFELINT_VERSION: ${{ inputs.safelint-version }}
+        SAFELINT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        SAFELINT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        SAFELINT_ACTION_PATH: ${{ github.action_path }}
+      # `--no-project --no-config`: the working directory is the caller's
+      # checkout, and neither its project nor its uv settings have any say in
+      # how this script runs.
+      run: uv run --no-project --no-config --python ">=3.11" "$SAFELINT_ACTION_PATH/scripts/action/lint_changed_lines.py"

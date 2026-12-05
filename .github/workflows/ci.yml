@@ -112,6 +112,38 @@ jobs:
           uv run --no-project python scripts/check_changelog_history.py \
             --base-ref "origin/$BASE_REF"
 
+  action-self-test:
+    # Runs the composite action from this checkout (`uses: ./`) against the
+    # pull request itself. `action.yml` is the one part of the action no Python
+    # test can reach: the step wiring, the uv bootstrap and the environment
+    # hand-off only exist on a runner. The logic it calls is covered by
+    # tests/test_action_lint_changed_lines.py.
+    #
+    # Deliberately the documented minimal setup, a default one-commit checkout,
+    # so the base-commit fetch is exercised on every pull request.
+    #
+    # The linter comes from PyPI (latest stable), not from this checkout, which
+    # is how every caller gets it. The `lint` job above is what holds this
+    # tree to the safelint built from its own source.
+    #
+    # Job-level `if`, so on a push this reports `skipped`. Fine while the check
+    # is advisory; see `changelog-history` above for why that would have to
+    # become per-step conditions before it is made a required check.
+    name: Action self-test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The action's one fetch (the base commit) is anonymous here, which
+          # works because the repository is public.
+          persist-credentials: false
+
+      - name: Lint the lines this pull request changed
+        uses: ./
+        with:
+          fail-on: warning
+
   test:
     name: Test / ${{ matrix.label }}
     runs-on: ${{ matrix.os }}

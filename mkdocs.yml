@@ -128,6 +128,7 @@ nav:
       - Configuration file: configuration/toml.md
       - Rules reference: configuration/rules.md
   - Pre-commit: pre-commit.md
+  - GitHub Action: github-action.md
   - AI client integrations:
       - Overview: ai-clients/index.md
       - Manual install: ai-clients/manual-install.md
