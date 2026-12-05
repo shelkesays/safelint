@@ -252,6 +252,31 @@ pre-commit install
 
 SafeLint will now run on every `git commit` and block the commit if it finds errors.
 
+## GitHub Action
+
+To hold a pull request to account for the lines it changes, add one step to a workflow:
+
+```yaml
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  safelint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shelkesays/safelint@v2
+        with:
+          fail-on: error
+```
+
+Findings that overlap a line the pull request added or modified are reported as annotations on those lines and in the job summary; findings the pull request did not cause are counted but not reported, so the action is usable on a codebase that is not clean yet. A file SafeLint could not parse is reported as a warning rather than passed over. No comment is posted, so `contents: read` is all the permission it needs.
+
+Inputs (`fail-on`, `base`, `config`, `languages`, `safelint-version`) and the details are in the [GitHub Action guide](https://shelkesays.github.io/safelint/github-action/).
+
 ---
 
 ## What it checks
