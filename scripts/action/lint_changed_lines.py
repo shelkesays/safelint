@@ -31,7 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 
 if TYPE_CHECKING:
@@ -54,6 +54,21 @@ class ExitCode:
     FAILED = 2
 
 
+class Shown:
+    r"""How safelint prints a path: the characters it replaces, and with what.
+
+    Mirrors ``visible`` in ``safelint.core._diagnostics`` (C0 except tab, DEL
+    and C1 become ``\xNN``; bidi and zero-width characters become ``\uNNNN``).
+    This script cannot import safelint, which lives in another environment, so
+    a test holds the two tables equal.
+    """
+
+    TABLE: ClassVar[dict[int, str]] = {
+        **{code: f"\\x{code:02x}" for code in (*range(0x09), *range(0x0A, 0x20), 0x7F, *range(0x80, 0xA0))},
+        **{code: f"\\u{code:04x}" for code in (0x061C, *range(0x200B, 0x2010), *range(0x202A, 0x202F), 0x2060, *range(0x2066, 0x206A), 0xFEFF)},
+    }
+
+
 class ActionError(Exception):
     """The action could not do its job. Reported as one error annotation, exit status 2."""
 
@@ -68,6 +83,7 @@ class Inputs:
     requirement: str
     pr_base_sha: str
     pr_head_sha: str
+    path: str = ""
 
 
 @dataclass(frozen=True)
@@ -169,6 +185,7 @@ def read_inputs(env: Mapping[str, str]) -> Inputs:
         requirement=_requirement(env.get("INPUT_LANGUAGES", ""), env.get("INPUT_SAFELINT_VERSION", "").strip()),
         pr_base_sha=env.get("SAFELINT_PR_BASE_SHA", "").strip(),
         pr_head_sha=env.get("SAFELINT_PR_HEAD_SHA", "").strip(),
+        path=env.get("INPUT_PATH", "").strip(),
     )
 
 
@@ -208,7 +225,7 @@ def open_repo(cwd: Path) -> Repo:
     probe = Repo(git_bin, cwd)
     proc = git(probe, ["rev-parse", "--show-toplevel"])
     if proc.returncode != 0:
-        msg = "the working directory is not a git repository; run actions/checkout before this action"
+        msg = f"{cwd} is not a git repository; run actions/checkout before this action, and set the `path` input when it checked out somewhere other than the workspace root"
         raise ActionError(msg)
     return Repo(git_bin, Path(os.fsdecode(proc.stdout).strip()).resolve())
 
@@ -341,15 +358,43 @@ def safelint_command(inputs: Inputs) -> list[str]:
     return [uv_bin, "tool", "run", "--no-config", "--from", inputs.requirement, "safelint"]
 
 
+def safelint_env(env: Mapping[str, str]) -> dict[str, str]:
+    """Return the environment safelint runs in: *env*, plus what makes it see every changed file.
+
+    safelint reads the changed files from ``git diff --name-only``, and git
+    quotes any name with a non-ASCII character in it unless ``core.quotePath``
+    is off. A quoted name is not a file safelint can find, so ``naïve.py``
+    would go unlinted and the job would pass. ``PYTHONUTF8`` is the same fix
+    for the other half: without it a Windows runner decodes git's UTF-8 output
+    in the ANSI code page.
+    """
+    try:
+        count = int(env.get("GIT_CONFIG_COUNT", "0"))
+    except ValueError:
+        count = 0
+    return {
+        **env,
+        "GIT_CONFIG_COUNT": str(count + 1),
+        f"GIT_CONFIG_KEY_{count}": "core.quotePath",
+        f"GIT_CONFIG_VALUE_{count}": "false",
+        "PYTHONUTF8": "1",
+    }
+
+
+def git_quotes(path: str) -> bool:
+    """Whether git quotes *path* even with ``core.quotePath`` off, which hides the file from safelint."""
+    return any(ord(char) < 0x20 or char in '"\\\x7f' for char in path)
+
+
 def _check(command: Sequence[str], inputs: Inputs, cwd: Path) -> dict:
-    """Run ``safelint check`` over *cwd* and return its JSON document."""
+    """Run ``safelint check`` from *cwd* and return its JSON document."""
     args = [*command, "check", ".", "--format", "json", "--no-cache"]
     if inputs.fail_on:
         args.append(f"--fail-on={inputs.fail_on}")
     if inputs.config:
         args.append(f"--config={inputs.config}")
     try:
-        proc = subprocess.run(args, capture_output=True, check=False, cwd=cwd, timeout=1800, text=True, encoding="utf-8", errors="replace")  # noqa: S603
+        proc = subprocess.run(args, capture_output=True, check=False, cwd=cwd, env=safelint_env(os.environ), timeout=1800, text=True, encoding="utf-8", errors="replace")  # noqa: S603
     except (OSError, subprocess.TimeoutExpired) as err:
         msg = f"safelint could not run: {err}"
         raise ActionError(msg) from err
@@ -378,13 +423,17 @@ def run_safelint(repo: Repo, command: Sequence[str], inputs: Inputs, base: str) 
     ``test_coupling`` reads the same set to see whether a test changed with its
     source. A soft reset to the merge base turns the whole change into exactly
     that, without touching a file in the working tree.
+
+    safelint runs from the repository root whatever directory the step started
+    in, so the whole change is in view and the paths it prints are already
+    relative to the root.
     """
     head = git_text(repo, ["rev-parse", "HEAD"]).strip()
     if head == base:
-        return _check(command, inputs, Path.cwd())
+        return _check(command, inputs, repo.root)
     git_text(repo, ["reset", "--soft", base])
     try:
-        return _check(command, inputs, Path.cwd())
+        return _check(command, inputs, repo.root)
     finally:
         git_text(repo, ["reset", "--soft", head])
 
@@ -392,17 +441,38 @@ def run_safelint(repo: Repo, command: Sequence[str], inputs: Inputs, base: str) 
 # ── Selecting what the change is responsible for ──────────────────────────────
 
 
-def repo_path(repo: Repo, cwd: Path, filepath: str) -> str:
-    """Return *filepath* (as safelint printed it, relative to *cwd*) relative to the repository root.
+def repo_path(repo: Repo, filepath: str) -> str:
+    """Return *filepath* (as safelint printed it, run from the repository root) relative to that root.
 
-    A path outside the repository is returned unchanged; it then matches no
-    changed file and is counted with the findings the change did not touch.
+    safelint prints a path relative to its working directory when it can and
+    absolute otherwise. A path outside the repository is returned unchanged; it
+    then matches no changed file and is counted with the findings the change
+    did not touch.
     """
-    absolute = cwd.joinpath(filepath)
+    absolute = repo.root.joinpath(filepath)
     try:
         return absolute.relative_to(repo.root).as_posix()
     except ValueError:
         return filepath
+
+
+def shown_names(changes: Mapping[str, Change]) -> dict[str, str]:
+    """Map each changed file's name as safelint prints it to its name in git.
+
+    safelint replaces control, bidi and zero-width characters in every path it
+    prints, so a file whose name carries one would otherwise match nothing here
+    and its findings would be counted as lines the change did not touch. Two
+    names that print alike cannot be told apart afterwards, and the run stops
+    rather than attribute one file's findings to the other.
+    """
+    names: dict[str, str] = {}
+    for path in changes:
+        shown = path.translate(Shown.TABLE)
+        if shown in names:
+            msg = f"two changed files are both printed as {shown!r} and cannot be told apart; rename one of them"
+            raise ActionError(msg)
+        names[shown] = path
+    return names
 
 
 def _int_or_none(value: object) -> int | None:
@@ -496,7 +566,8 @@ def annotation(finding: Finding) -> str:
 
 def skipped_annotation(path: str) -> str:
     """Return the warning for a file safelint reached but could not analyse."""
-    return f"::warning file={escape_property(path)},title=safelint could not analyse this file::No rule ran against this file because it could not be parsed or read, so this check does not cover it."
+    reason = "either it could not be parsed or read, or its name has a character git quotes (a control character, a double quote or a backslash)"
+    return f"::warning file={escape_property(path)},title=safelint could not analyse this file::No rule ran against this file, so this check does not cover it: {reason}."
 
 
 def headline(report: Report) -> str:
@@ -557,20 +628,25 @@ def emit(report: Report, summary_file: str) -> None:
 
 def lint_changed_lines(inputs: Inputs) -> Report:
     """Run the whole sequence for *inputs* and return the report."""
-    cwd = Path.cwd().resolve()
-    repo = open_repo(cwd)
+    repo = open_repo(Path.cwd().joinpath(inputs.path).resolve())
     parents = head_parents(repo)
     base = merge_base(repo, locate_base(repo, choose_base(inputs, parents)), parents)
     changes = changed_files(repo, base)
+    names = shown_names(changes)
     document = run_safelint(repo, safelint_command(inputs), inputs, base)
     cache: dict[str, list[tuple[int, int]]] = {}
 
-    def lookup(path: str) -> list[tuple[int, int]]:
-        if path not in cache:
-            cache[path] = added_ranges(repo, base, path, changes[path])
-        return cache[path]
+    def lookup(shown: str) -> list[tuple[int, int]]:
+        if shown not in cache:
+            cache[shown] = added_ranges(repo, base, names[shown], changes[names[shown]])
+        return cache[shown]
 
-    return build_report(document, changes, lookup, lambda filepath: repo_path(repo, cwd, filepath))
+    report = build_report(document, {shown: changes[path] for shown, path in names.items()}, lookup, lambda filepath: repo_path(repo, filepath))
+    # safelint never saw these, so its own count of skipped files leaves them out.
+    hidden = sorted(shown for shown, path in names.items() if git_quotes(path))
+    report.skipped_paths.extend(hidden)
+    report.skipped_count += len(hidden)
+    return report
 
 
 def main() -> int:
