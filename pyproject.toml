@@ -181,7 +181,7 @@ safelint = ["py.typed", "skill_files/**/*.md", "skill_files/**/*.mdc"]
 # ---------------------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-p no:warnings --cov=src --cov-report=term-missing"
+addopts = "-p no:warnings --cov=src --cov=scripts/action --cov-report=term-missing"
 filterwarnings = [
     "ignore::DeprecationWarning",
 ]

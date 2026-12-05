@@ -7,7 +7,7 @@ parked [#232](https://github.com/shelkesays/safelint/issues/232).
 The goal is one step in someone else's workflow:
 
 ```yaml
-- uses: shelkesays/safelint@v1
+- uses: shelkesays/safelint@v2
   with:
     fail-on: error
 ```

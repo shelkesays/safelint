@@ -1,0 +1,588 @@
+"""Lint the lines a pull request changed and report them to GitHub Actions.
+
+Entry point of the composite action declared in ``action.yml`` at the repository
+root (#230, phase 1). It runs inside the *caller's* checkout, so it is standard
+library only and treats everything it reads there as untrusted: paths, messages
+and git configuration all come from the pull request.
+
+The sequence:
+
+1. Resolve the merge base of the change (``base`` input, or the pull request's
+   own base) and the files the change touches.
+2. Soft-reset to that merge base so the whole change is visible to safelint as
+   uncommitted work, which is what its git-modified mode and the
+   ``test_coupling`` rule read. ``HEAD`` is restored afterwards.
+3. Run ``safelint check . --format json`` and keep the findings that overlap a
+   line the change added or modified.
+4. Report them as workflow annotations and in the job summary, and exit
+   non-zero when a kept finding meets the ``fail-on`` threshold.
+
+No comment of any kind is posted in this phase.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import html
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from typing import TYPE_CHECKING
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Mapping, Sequence
+
+
+class Severity:
+    """The two severities safelint emits, which are also the ``fail-on`` values."""
+
+    ERROR = "error"
+    WARNING = "warning"
+    ALL = (ERROR, WARNING)
+
+
+class ExitCode:
+    """Process exit statuses. They mirror safelint's own, so a caller reads them the same way."""
+
+    CLEAN = 0
+    BLOCKING = 1
+    FAILED = 2
+
+
+class ActionError(Exception):
+    """The action could not do its job. Reported as one error annotation, exit status 2."""
+
+
+@dataclass(frozen=True)
+class Inputs:
+    """The action's inputs after validation."""
+
+    fail_on: str
+    base: str
+    config: str
+    requirement: str
+    pr_base_sha: str
+    pr_head_sha: str
+
+
+@dataclass(frozen=True)
+class Repo:
+    """Where git lives and which repository the action is running in."""
+
+    git_bin: str
+    root: Path
+
+
+@dataclass(frozen=True)
+class Change:
+    """One file the change touches. ``old_path`` is set for a rename."""
+
+    status: str
+    old_path: str | None = None
+
+    @property
+    def is_new(self) -> bool:
+        """Whether the file did not exist at the merge base."""
+        return self.status == "A"
+
+
+@dataclass(frozen=True)
+class Finding:
+    """A safelint violation, with its path made relative to the repository root."""
+
+    code: str
+    rule: str
+    severity: str
+    path: str
+    lineno: int
+    end_lineno: int | None
+    column_start: int | None
+    message: str
+
+
+@dataclass
+class Report:
+    """What the run found, ready to be rendered."""
+
+    fail_on: str
+    files_checked: int = 0
+    findings: list[Finding] = field(default_factory=list)
+    untouched: int = 0
+    skipped_paths: list[str] = field(default_factory=list)
+    skipped_count: int = 0
+
+    def count(self, severity: str) -> int:
+        """Return how many kept findings carry *severity*."""
+        return sum(1 for finding in self.findings if finding.severity == severity)
+
+    @property
+    def blocking(self) -> int:
+        """Kept findings that meet the ``fail-on`` threshold."""
+        if self.fail_on == Severity.WARNING:
+            return len(self.findings)
+        return self.count(Severity.ERROR)
+
+
+# ── Inputs ────────────────────────────────────────────────────────────────────
+
+
+def _requirement(languages: str, version: str) -> str:
+    """Return the pip requirement for safelint, refusing anything that is not a plain extra or version.
+
+    The value ends up as an argument to the installer, so it is built from
+    validated pieces rather than passed through: an input must not be able to
+    name another package, an index or an option.
+    """
+    extras = [part for part in re.split(r"[,\s]+", languages.strip()) if part] or ["all"]
+    bad = [extra for extra in extras if not re.fullmatch(r"[a-z][a-z0-9]*", extra)]
+    if bad:
+        msg = f"languages: {bad[0]!r} is not a grammar extra name (expected names such as python, rust or all)"
+        raise ActionError(msg)
+    requirement = f"safelint[{','.join(extras)}]"
+    if not version:
+        return requirement
+    if not re.fullmatch(r"\d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?", version):
+        msg = f"safelint-version: {version!r} is not an exact version such as 2.19.0"
+        raise ActionError(msg)
+    return f"{requirement}=={version}"
+
+
+def read_inputs(env: Mapping[str, str]) -> Inputs:
+    """Read and validate the action's inputs from *env*."""
+    fail_on = env.get("INPUT_FAIL_ON", "").strip().lower()
+    if fail_on and fail_on not in Severity.ALL:
+        msg = f"fail-on: {fail_on!r} is not one of error, warning"
+        raise ActionError(msg)
+    base = env.get("INPUT_BASE", "").strip()
+    if base.startswith("-"):
+        msg = f"base: {base!r} is not a branch, tag or commit"
+        raise ActionError(msg)
+    return Inputs(
+        fail_on=fail_on,
+        base=base,
+        config=env.get("INPUT_CONFIG", "").strip(),
+        requirement=_requirement(env.get("INPUT_LANGUAGES", ""), env.get("INPUT_SAFELINT_VERSION", "").strip()),
+        pr_base_sha=env.get("SAFELINT_PR_BASE_SHA", "").strip(),
+        pr_head_sha=env.get("SAFELINT_PR_HEAD_SHA", "").strip(),
+    )
+
+
+# ── Git ───────────────────────────────────────────────────────────────────────
+
+
+def git(repo: Repo, args: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+    """Run git in the repository and return the completed process, whatever its status."""
+    try:
+        return subprocess.run(  # noqa: S603
+            [repo.git_bin, "-C", str(repo.root), *args],
+            capture_output=True,
+            check=False,
+            timeout=300,
+        )
+    except (OSError, subprocess.TimeoutExpired) as err:
+        msg = f"git {args[0]} could not run: {err}"
+        raise ActionError(msg) from err
+
+
+def git_text(repo: Repo, args: Sequence[str]) -> str:
+    """Run git and return its stdout as text, raising when it fails."""
+    proc = git(repo, args)
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", "replace").strip()
+        msg = f"git {args[0]} failed: {detail}"
+        raise ActionError(msg)
+    return proc.stdout.decode("utf-8", "replace")
+
+
+def open_repo(cwd: Path) -> Repo:
+    """Locate git and the repository containing *cwd*."""
+    git_bin = shutil.which("git")
+    if not git_bin:
+        msg = "git is not on PATH"
+        raise ActionError(msg)
+    probe = Repo(git_bin, cwd)
+    proc = git(probe, ["rev-parse", "--show-toplevel"])
+    if proc.returncode != 0:
+        msg = "the working directory is not a git repository; run actions/checkout before this action"
+        raise ActionError(msg)
+    return Repo(git_bin, Path(os.fsdecode(proc.stdout).strip()).resolve())
+
+
+def commit_sha(repo: Repo, rev: str) -> str | None:
+    """Return the commit *rev* names, or ``None`` when the repository does not have it."""
+    proc = git(repo, ["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"])
+    return proc.stdout.decode("ascii", "replace").strip() if proc.returncode == 0 else None
+
+
+def head_parents(repo: Repo) -> list[str]:
+    """Return the parents recorded in the ``HEAD`` commit object.
+
+    Read from the object itself rather than through ``rev-list``: in a shallow
+    clone the history is cut at ``HEAD``, so git reports no parents, while the
+    commit object still names them.
+    """
+    header = git_text(repo, ["cat-file", "commit", "HEAD"]).split("\n\n", 1)[0]
+    return [line.split(" ", 1)[1].strip() for line in header.splitlines() if line.startswith("parent ")]
+
+
+def choose_base(inputs: Inputs, parents: Sequence[str]) -> str:
+    """Return the revision to compare against.
+
+    An explicit ``base`` wins. Otherwise, on the merge commit GitHub checks out
+    for a pull request, the base is that commit's first parent: the tip the
+    merge was computed against. The base sha in the event payload can be older
+    than that, and comparing against it would attribute other people's merged
+    work to this pull request.
+    """
+    if inputs.base:
+        return inputs.base
+    if len(parents) == 2 and parents[1] == inputs.pr_head_sha:
+        return parents[0]
+    if inputs.pr_base_sha:
+        return inputs.pr_base_sha
+    msg = "no base to compare against: set the `base` input when running outside a pull_request event"
+    raise ActionError(msg)
+
+
+def locate_base(repo: Repo, rev: str) -> str:
+    """Return the commit sha for *rev*, fetching it from ``origin`` when the checkout lacks it."""
+    for candidate in (rev, f"origin/{rev}"):
+        sha = commit_sha(repo, candidate)
+        if sha:
+            return sha
+    # A default checkout is one commit deep and has neither the base branch nor
+    # its commit. Keep a shallow clone shallow; never cut a complete one.
+    shallow = git_text(repo, ["rev-parse", "--is-shallow-repository"]).strip() == "true"
+    depth = ["--depth=1"] if shallow else []
+    fetched = git(repo, ["fetch", "--quiet", "--no-tags", *depth, "origin", rev])
+    sha = commit_sha(repo, "FETCH_HEAD") if fetched.returncode == 0 else None
+    if not sha:
+        msg = f"cannot find the base {rev!r} in this checkout or on origin; check out with `fetch-depth: 0` or set the `base` input"
+        raise ActionError(msg)
+    return sha
+
+
+def merge_base(repo: Repo, base_sha: str, parents: Sequence[str]) -> str:
+    """Return the merge base of *base_sha* and ``HEAD``."""
+    if base_sha in parents:
+        # A parent of HEAD is its own merge base with HEAD. Answering from the
+        # commit object is what makes the default one-commit checkout work.
+        return base_sha
+    proc = git(repo, ["merge-base", base_sha, "HEAD"])
+    found = proc.stdout.decode("ascii", "replace").strip()
+    if proc.returncode != 0 or not found:
+        msg = "cannot compute the merge base with the history in this checkout; check out with `fetch-depth: 0`"
+        raise ActionError(msg)
+    return found
+
+
+def changed_files(repo: Repo, base: str) -> dict[str, Change]:
+    """Return the files that differ from *base* in the working tree, keyed by repository-relative path.
+
+    ``-z`` keeps the paths exact (no quoting to undo), and the explicit flags keep
+    the answer independent of the caller's git configuration. Deleted files are
+    left out: there is nothing in them to lint.
+    """
+    proc = git(repo, ["diff", "--name-status", "-z", "-M", "--no-color", "--no-ext-diff", "--no-relative", base, "--"])
+    if proc.returncode != 0:
+        msg = f"git diff failed: {proc.stderr.decode('utf-8', 'replace').strip()}"
+        raise ActionError(msg)
+    tokens: Iterator[str] = iter(os.fsdecode(part) for part in proc.stdout.split(b"\0") if part)
+    changes: dict[str, Change] = {}
+    for status in tokens:
+        path = next(tokens, "")
+        if status.startswith(("R", "C")):
+            changes[next(tokens, "")] = Change(status[0], old_path=path)
+        elif status != "D":
+            changes[path] = Change(status[0])
+    changes.pop("", None)
+    return changes
+
+
+def added_ranges(repo: Repo, base: str, path: str, change: Change) -> list[tuple[int, int]]:
+    """Return the inclusive line ranges *path* gained or had modified since *base*.
+
+    Only hunk headers are read, never the file headers, so no path has to be
+    parsed back out of the patch. A rename passes both names so git can pair
+    them; with one name it would report the whole file as added.
+    """
+    paths = [path] if change.old_path is None else [change.old_path, path]
+    flags = ["--unified=0", "-M", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--text"]
+    patch = git_text(repo, ["--literal-pathspecs", "diff", *flags, base, "--", *paths])
+    ranges: list[tuple[int, int]] = []
+    for match in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", patch, flags=re.MULTILINE):
+        start = int(match.group(1))
+        length = 1 if match.group(2) is None else int(match.group(2))
+        if length > 0:
+            ranges.append((start, start + length - 1))
+    return ranges
+
+
+# ── Running safelint ──────────────────────────────────────────────────────────
+
+
+def safelint_command(inputs: Inputs) -> list[str]:
+    """Return the command prefix that runs the requested safelint.
+
+    ``--no-config`` matters: the working directory is the pull request's tree,
+    and a ``uv.toml`` or ``[tool.uv]`` table there must not be able to point
+    the install at a different index. A caller who needs a mirror sets
+    ``UV_INDEX_URL`` in the workflow, which the pull request cannot edit.
+    """
+    uv_bin = shutil.which("uv")
+    if not uv_bin:
+        msg = "uv is not on PATH"
+        raise ActionError(msg)
+    return [uv_bin, "tool", "run", "--no-config", "--from", inputs.requirement, "safelint"]
+
+
+def _check(command: Sequence[str], inputs: Inputs, cwd: Path) -> dict:
+    """Run ``safelint check`` over *cwd* and return its JSON document."""
+    args = [*command, "check", ".", "--format", "json", "--no-cache"]
+    if inputs.fail_on:
+        args.append(f"--fail-on={inputs.fail_on}")
+    if inputs.config:
+        args.append(f"--config={inputs.config}")
+    try:
+        proc = subprocess.run(args, capture_output=True, check=False, cwd=cwd, timeout=1800, text=True, encoding="utf-8", errors="replace")  # noqa: S603
+    except (OSError, subprocess.TimeoutExpired) as err:
+        msg = f"safelint could not run: {err}"
+        raise ActionError(msg) from err
+    # Prefixed so that nothing safelint or the installer prints can sit at the
+    # start of a line and be read by the runner as a workflow command.
+    for line in proc.stderr.splitlines():
+        print(f"[safelint] {line}", file=sys.stderr)
+    if proc.returncode not in (ExitCode.CLEAN, ExitCode.BLOCKING):
+        msg = f"safelint exited with status {proc.returncode}; its output is in the log above"
+        raise ActionError(msg)
+    try:
+        document = json.loads(proc.stdout)
+    except ValueError as err:
+        msg = f"safelint did not print a JSON document: {err}"
+        raise ActionError(msg) from err
+    if not isinstance(document, dict):
+        msg = "safelint printed JSON that is not an object"
+        raise ActionError(msg)
+    return document
+
+
+def run_safelint(repo: Repo, command: Sequence[str], inputs: Inputs, base: str) -> dict:
+    """Lint the change with it staged as uncommitted work, then put ``HEAD`` back.
+
+    safelint's default mode lints what git reports as modified, and
+    ``test_coupling`` reads the same set to see whether a test changed with its
+    source. A soft reset to the merge base turns the whole change into exactly
+    that, without touching a file in the working tree.
+    """
+    head = git_text(repo, ["rev-parse", "HEAD"]).strip()
+    if head == base:
+        return _check(command, inputs, Path.cwd())
+    git_text(repo, ["reset", "--soft", base])
+    try:
+        return _check(command, inputs, Path.cwd())
+    finally:
+        git_text(repo, ["reset", "--soft", head])
+
+
+# ── Selecting what the change is responsible for ──────────────────────────────
+
+
+def repo_path(repo: Repo, cwd: Path, filepath: str) -> str:
+    """Return *filepath* (as safelint printed it, relative to *cwd*) relative to the repository root.
+
+    A path outside the repository is returned unchanged; it then matches no
+    changed file and is counted with the findings the change did not touch.
+    """
+    absolute = cwd.joinpath(filepath)
+    try:
+        return absolute.relative_to(repo.root).as_posix()
+    except ValueError:
+        return filepath
+
+
+def _int_or_none(value: object) -> int | None:
+    """Return *value* when it is a real integer (a bool is not one here)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def parse_finding(raw: Mapping[str, object], to_repo_path: Callable[[str], str]) -> Finding:
+    """Build a :class:`Finding` from one entry of safelint's ``violations`` array."""
+    severity = str(raw.get("severity", ""))
+    return Finding(
+        code=str(raw.get("code", "")),
+        rule=str(raw.get("rule", "")),
+        severity=severity if severity in Severity.ALL else Severity.ERROR,
+        path=to_repo_path(str(raw.get("filepath", ""))),
+        lineno=_int_or_none(raw.get("lineno")) or 0,
+        end_lineno=_int_or_none(raw.get("end_lineno")),
+        column_start=_int_or_none(raw.get("column_start")),
+        message=str(raw.get("message", "")),
+    )
+
+
+def in_scope(finding: Finding, change: Change | None, ranges: Callable[[], list[tuple[int, int]]]) -> bool:
+    """Decide whether the change is responsible for *finding*.
+
+    * A file the change does not touch: never.
+    * ``test_coupling``: always, because it is about the file being touched at all.
+    * A file-level finding (no line span): only when the file is new, since an
+      existing file had it before the change.
+    * Anything else: when its ``lineno..end_lineno`` span overlaps a line the
+      change added or modified, so growing an existing function counts.
+    """
+    if change is None:
+        return False
+    if finding.rule == "test_coupling" or change.is_new:
+        return True
+    if finding.end_lineno is None or finding.lineno < 1:
+        return False
+    return any(start <= finding.end_lineno and finding.lineno <= end for start, end in ranges())
+
+
+def build_report(document: Mapping[str, object], changes: Mapping[str, Change], lookup: Callable[[str], list[tuple[int, int]]], to_repo_path: Callable[[str], str]) -> Report:
+    """Turn safelint's JSON *document* into a :class:`Report` limited to the change."""
+    summary = document.get("summary")
+    summary = summary if isinstance(summary, dict) else {}
+    fail_on = str(summary.get("fail_on", Severity.ERROR))
+    report = Report(fail_on=fail_on if fail_on in Severity.ALL else Severity.ERROR)
+    report.files_checked = _int_or_none(summary.get("files_checked")) or 0
+    # ``skipped_paths`` arrived in safelint 2.19.0. Against an older release only
+    # the count exists, and the report says so rather than dropping the gap.
+    skipped = summary.get("skipped_paths")
+    report.skipped_paths = [to_repo_path(str(path)) for path in skipped] if isinstance(skipped, list) else []
+    report.skipped_count = max(_int_or_none(summary.get("files_skipped")) or 0, len(report.skipped_paths))
+    violations = document.get("violations")
+    for raw in violations if isinstance(violations, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        finding = parse_finding(raw, to_repo_path)
+        if in_scope(finding, changes.get(finding.path), lambda path=finding.path: lookup(path)):
+            report.findings.append(finding)
+        else:
+            report.untouched += 1
+    return report
+
+
+# ── Reporting ─────────────────────────────────────────────────────────────────
+
+
+def escape_data(text: str) -> str:
+    """Escape *text* for the message part of a workflow command."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def escape_property(text: str) -> str:
+    """Escape *text* for a property value of a workflow command."""
+    return escape_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
+def annotation(finding: Finding) -> str:
+    """Return the workflow command that annotates *finding* on its line."""
+    properties = [f"file={escape_property(finding.path)}"]
+    if finding.lineno >= 1:
+        properties.append(f"line={finding.lineno}")
+        end = finding.end_lineno or finding.lineno
+        properties.append(f"endLine={end}")
+        if finding.column_start and end == finding.lineno:
+            properties.append(f"col={finding.column_start}")
+    properties.append(f"title={escape_property(f'{finding.code} {finding.rule}'.strip())}")
+    return f"::{finding.severity} {','.join(properties)}::{escape_data(finding.message)}"
+
+
+def skipped_annotation(path: str) -> str:
+    """Return the warning for a file safelint reached but could not analyse."""
+    return f"::warning file={escape_property(path)},title=safelint could not analyse this file::No rule ran against this file because it could not be parsed or read, so this check does not cover it."
+
+
+def headline(report: Report) -> str:
+    """Return the one-line result, shared by the log and the job summary."""
+    parts = [f"{report.count(Severity.ERROR)} error(s) and {report.count(Severity.WARNING)} warning(s) on the lines this change touches (fail-on: {report.fail_on})."]
+    if report.untouched:
+        parts.append(f"{report.untouched} further finding(s) in the changed files are on lines it did not touch and are not reported.")
+    if report.skipped_count:
+        parts.append(f"{report.skipped_count} changed file(s) could not be analysed.")
+    return " ".join(parts)
+
+
+def _code(text: str) -> str:
+    """Return *text* as inert HTML: escaped, on one line, inside ``<code>``.
+
+    Paths and messages come from the pull request. Escaping them and keeping
+    them inside a code element means none of it is read as markup, a link or a
+    mention when the summary is rendered.
+    """
+    return f"<code>{html.escape(' '.join(text.split()), quote=True)}</code>"
+
+
+def summary_html(report: Report) -> str:
+    """Return the job summary for *report* as an HTML fragment with no blank lines inside a block."""
+    row_cap = 200
+    lines = ["<h2>safelint</h2>", f"<p>{html.escape(headline(report))}</p>"]
+    if report.findings:
+        lines.append("<table><tr><th>Location</th><th>Rule</th><th>Severity</th><th>Message</th></tr>")
+        for finding in report.findings[:row_cap]:
+            where = f"{finding.path}:{finding.lineno}" if finding.lineno >= 1 else finding.path
+            rule = f"{finding.code} {finding.rule}".strip()
+            lines.append(f"<tr><td>{_code(where)}</td><td>{_code(rule)}</td><td>{finding.severity}</td><td>{_code(finding.message)}</td></tr>")
+        lines.append("</table>")
+        if len(report.findings) > row_cap:
+            lines.append(f"<p>{len(report.findings) - row_cap} more finding(s) are not listed here.</p>")
+    if report.skipped_paths:
+        lines.append("<p>Not analysed, so not covered by this check:</p>")
+        lines.append("<ul>" + "".join(f"<li>{_code(path)}</li>" for path in report.skipped_paths[:row_cap]) + "</ul>")
+    return "\n".join(lines) + "\n"
+
+
+def emit(report: Report, summary_file: str) -> None:
+    """Print the annotations and the headline, and append the job summary when there is somewhere to put it."""
+    for finding in report.findings:
+        print(annotation(finding))
+    for path in report.skipped_paths:
+        print(skipped_annotation(path))
+    if report.skipped_count > len(report.skipped_paths):
+        print(f"::warning title=safelint could not analyse some files::{report.skipped_count} changed file(s) could not be analysed. Use safelint 2.19.0 or later to have them named.")
+    print(f"safelint: {headline(report)}")
+    if summary_file:
+        with Path(summary_file).open("a", encoding="utf-8") as handle:
+            handle.write(summary_html(report))
+
+
+# ── Entry point ───────────────────────────────────────────────────────────────
+
+
+def lint_changed_lines(inputs: Inputs) -> Report:
+    """Run the whole sequence for *inputs* and return the report."""
+    cwd = Path.cwd().resolve()
+    repo = open_repo(cwd)
+    parents = head_parents(repo)
+    base = merge_base(repo, locate_base(repo, choose_base(inputs, parents)), parents)
+    changes = changed_files(repo, base)
+    document = run_safelint(repo, safelint_command(inputs), inputs, base)
+    cache: dict[str, list[tuple[int, int]]] = {}
+
+    def lookup(path: str) -> list[tuple[int, int]]:
+        if path not in cache:
+            cache[path] = added_ranges(repo, base, path, changes[path])
+        return cache[path]
+
+    return build_report(document, changes, lookup, lambda filepath: repo_path(repo, cwd, filepath))
+
+
+def main() -> int:
+    """Run the action and return its exit status."""
+    try:
+        report = lint_changed_lines(read_inputs(os.environ))
+    except ActionError as err:
+        print(f"::error title=safelint action::{escape_data(str(err))}")
+        return ExitCode.FAILED
+    emit(report, os.environ.get("GITHUB_STEP_SUMMARY", ""))
+    return ExitCode.BLOCKING if report.blocking else ExitCode.CLEAN
+
+
+if __name__ == "__main__":
+    sys.exit(main())
