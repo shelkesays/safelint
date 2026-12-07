@@ -716,11 +716,40 @@ def test_main_lints_a_file_with_a_name_git_would_quote(project: _Project, monkey
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a Windows filename cannot carry a control character")
-def test_main_names_a_file_safelint_cannot_be_shown(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    _git(project.root, "checkout", "-q", "-b", "hidden", project.base)
+def test_main_reports_a_file_whose_name_git_always_quotes(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _git(project.root, "checkout", "-q", "-b", "quoted", project.base)
     _write(project.root, "odd\x01.py", _BARE)
     _commit(project.root, "a name git always quotes")
+    assert _run_main(project, monkeypatch, INPUT_BASE=project.base) == action.ExitCode.BLOCKING
+    out = capsys.readouterr().out
+    assert "::error file=odd\\x01.py,line=4,endLine=5,title=SAFE201 bare_except::" in out
+    assert "could not be analysed" not in out
+
+
+def test_main_names_a_file_an_older_safelint_could_not_see(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _git(project.root, "checkout", "-q", "-b", "hidden", project.base)
+    _write(project.root, "README.md", "# notes\n")
+    _commit(project.root, "docs only")
+    monkeypatch.setattr(action, "changed_files", lambda _repo, _base: {'qu"ote.py': action.Change("A")})
+    monkeypatch.setattr(action, "run_safelint", lambda *_args: {"version": "2.18.1", "summary": {"fail_on": "error"}, "violations": []})
     assert _run_main(project, monkeypatch, INPUT_BASE=project.base) == action.ExitCode.CLEAN
     out = capsys.readouterr().out
-    assert "::warning file=odd\\x01.py,title=safelint could not analyse this file::" in out
+    assert '::warning file=qu"ote.py,title=safelint could not analyse this file::' in out
     assert "1 changed file(s) could not be analysed." in out
+
+
+@pytest.mark.parametrize(
+    ["version", "hidden"],
+    (
+        ["2.18.1", True],
+        ["2.19.0rc1", True],
+        ["2.19.0rc2", False],
+        ["2.19.0", False],
+        ["3.0.0rc1", False],
+        ["", True],
+        ["nightly", True],
+    ),
+)
+def test_hidden_names_depend_on_the_safelint_that_ran(version: str, *, hidden: bool) -> None:
+    names = {"plain.py": "plain.py", 'qu"ote.py': 'qu"ote.py'}
+    assert action.hidden_names(names, version) == (['qu"ote.py'] if hidden else [])

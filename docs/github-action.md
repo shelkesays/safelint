@@ -49,7 +49,7 @@ GitHub displays at most 10 error and 10 warning annotations per step. The job su
 
 A file SafeLint reached but could not parse or read has had **no rule run against it**. The action reports each one as a warning annotation on the file and lists it in the summary, rather than letting it pass as clean. Naming the files needs SafeLint 2.19.0 or later; with an older `safelint-version` the action still warns, with a count only.
 
-The same warning covers a changed file whose name has a control character, a double quote or a backslash in it. Git quotes such a name when it lists changes, SafeLint cannot find the file from the quoted form, and so nothing lints it. Names outside ASCII (`naïve.py`) are not affected: the action turns that part of git's quoting off for the run.
+With a `safelint-version` older than 2.19.0, the same warning covers a changed file whose name has a control character, a double quote or a backslash in it. Git quotes such a name when it lists changes, those releases cannot find the file from the quoted form, and so nothing lints it. Names outside ASCII (`naïve.py`) are linted on every version: the action turns that part of git's quoting off for the run. From 2.19.0 on SafeLint reads the names exactly and no file is lost this way.
 
 A skipped file does not fail the job on its own account.
 
