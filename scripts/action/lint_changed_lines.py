@@ -363,8 +363,8 @@ def safelint_env(env: Mapping[str, str]) -> dict[str, str]:
 
     safelint reads the changed files from ``git diff --name-only``, and git
     quotes any name with a non-ASCII character in it unless ``core.quotePath``
-    is off. A quoted name is not a file safelint can find, so ``naïve.py``
-    would go unlinted and the job would pass. ``PYTHONUTF8`` is the same fix
+    is off. A quoted name is not a file safelint before 2.19.0rc2 can find, so
+    ``naïve.py`` would go unlinted and the job would pass. ``PYTHONUTF8`` is the same fix
     for the other half: without it a Windows runner decodes git's UTF-8 output
     in the ANSI code page.
     """
@@ -382,8 +382,25 @@ def safelint_env(env: Mapping[str, str]) -> dict[str, str]:
 
 
 def git_quotes(path: str) -> bool:
-    """Whether git quotes *path* even with ``core.quotePath`` off, which hides the file from safelint."""
+    """Whether git quotes *path* even with ``core.quotePath`` off."""
     return any(ord(char) < 0x20 or char in '"\\\x7f' for char in path)
+
+
+def hidden_names(names: Mapping[str, str], version: str) -> list[str]:
+    """Return the changed files the safelint that just ran could not see, by their shown names.
+
+    Before 2.19.0rc2 safelint took the changed files from git's quoted listing
+    and lost any name git quotes. From that release on it reads them exactly, so
+    nothing is hidden. A version that cannot be read is treated as an old one:
+    a warning too many is the cheaper mistake.
+    """
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:rc(\d+))?", version)
+    if match:
+        major, minor, patch = (int(part) for part in match.groups()[:3])
+        candidate = int(match.group(4)) if match.group(4) else sys.maxsize
+        if (major, minor, patch, candidate) >= (2, 19, 0, 2):
+            return []
+    return sorted(shown for shown, path in names.items() if git_quotes(path))
 
 
 def _check(command: Sequence[str], inputs: Inputs, cwd: Path) -> dict:
@@ -665,7 +682,7 @@ def lint_changed_lines(inputs: Inputs) -> Report:
 
     report = build_report(document, {shown: changes[path] for shown, path in names.items()}, lookup, path_matcher(repo, names))
     # safelint never saw these, so its own count of skipped files leaves them out.
-    hidden = sorted(shown for shown, path in names.items() if git_quotes(path))
+    hidden = hidden_names(names, str(document.get("version", "")))
     report.skipped_paths.extend(hidden)
     report.skipped_count += len(hidden)
     return report

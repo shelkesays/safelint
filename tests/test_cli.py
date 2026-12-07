@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import shutil
+import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 
@@ -23,6 +27,7 @@ from safelint.cli import (
     _emit_skill_install_grammar_hint,
     _file_summary_line,
     _format_install_action,
+    _get_raw_changed_files,
     _guard_hook_silent_failure,
     _make_skipped_line,
     _make_summary,
@@ -513,6 +518,59 @@ def test_cached_raw_changed_files_memoises_by_git_root(tmp_path: Path, monkeypat
     assert calls == [str(tmp_path)], "raw diff computed once despite two cached calls"
     _cached_raw_changed_files("git", tmp_path, None)
     assert calls == [str(tmp_path), str(tmp_path)], "None cache disables memoisation"
+
+
+_BARE_EXCEPT = "def a():\n    try:\n        return 1\n    except:\n        return 2\n"
+
+
+def _git_repo(root: Path) -> str:
+    """Create a repository at *root* with one commit and return the git binary."""
+    git_bin = shutil.which("git")
+    assert git_bin is not None
+    root.mkdir()
+    root.joinpath("base.py").write_text("x = 1\n", encoding="utf-8")
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+    for args in (["init", "-q"], ["add", "."], [*identity, "commit", "-q", "-m", "base"]):
+        subprocess.run([git_bin, *args], cwd=root, check=True, capture_output=True)
+    return git_bin
+
+
+def test_get_raw_changed_files_keeps_a_non_ascii_name_exact(tmp_path: Path) -> None:
+    """Git C-quotes a non-ASCII name unless asked for NUL-separated output (#295)."""
+    root = tmp_path.joinpath("repo")
+    git_bin = _git_repo(root)
+    root.joinpath("base.py").write_text("x = 2\n", encoding="utf-8")
+    root.joinpath("na\u00efve.py").write_text("x = 1\n", encoding="utf-8")
+    root.joinpath("sta ged.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run([git_bin, "add", "sta ged.py"], cwd=root, check=True, capture_output=True)
+    assert _get_raw_changed_files(git_bin, root) == {"base.py", "na\u00efve.py", "sta ged.py"}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a Windows filename cannot carry a double quote or a tab")
+def test_get_raw_changed_files_keeps_a_name_git_always_quotes(tmp_path: Path) -> None:
+    root = tmp_path.joinpath("repo")
+    git_bin = _git_repo(root)
+    root.joinpath('qu"o\tte.py').write_text("x = 1\n", encoding="utf-8")
+    assert _get_raw_changed_files(git_bin, root) == {'qu"o\tte.py'}
+
+
+def test_get_raw_changed_files_outside_a_repository(tmp_path: Path) -> None:
+    git_bin = shutil.which("git")
+    assert git_bin is not None
+    assert _get_raw_changed_files(git_bin, tmp_path) is None
+
+
+def test_check_lints_a_modified_file_with_a_non_ascii_name(tmp_path: Path) -> None:
+    """End to end: the file is found, linted and reported, not passed over as clean (#295)."""
+    root = tmp_path.joinpath("repo")
+    _git_repo(root)
+    root.joinpath("na\u00efve.py").write_text(_BARE_EXCEPT, encoding="utf-8")
+    command = [sys.executable, "-c", "import sys; from safelint.cli import main; sys.exit(main())", "check", ".", "--no-cache", "--format", "json"]
+    proc = subprocess.run(command, cwd=root, check=False, capture_output=True, text=True, encoding="utf-8")
+    document = json.loads(proc.stdout)
+    assert proc.returncode == 1
+    assert document["summary"]["files_checked"] == 1
+    assert {violation["filepath"] for violation in document["violations"]} == {"na\u00efve.py"}
 
 
 def test_scan_for_unavailable_extensions_handles_nonexistent_target(tmp_path: Path) -> None:
