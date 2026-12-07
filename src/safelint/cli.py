@@ -676,35 +676,43 @@ def _filter_modified_under_target(raw: set[str], git_root: Path, target_abs: Pat
     return out
 
 
+def _git_names(git_bin: str, git_root: Path, args: Sequence[str]) -> set[str] | None:
+    r"""Run a git command that lists paths and return them exactly, or None when it fails.
+
+    ``-z`` is what makes the names exact. Without it git prints one name per
+    line and C-quotes any name with a byte outside printable ASCII in it (the
+    default ``core.quotePath``), so ``naïve.py`` arrives as
+    ``"na\303\257ve.py"``, which is not a path that exists, and the file
+    was dropped from the run without a word (#295). The output is read as bytes
+    and decoded with the filesystem encoding for the same reason: ``text=True``
+    would decode git's UTF-8 in the ANSI code page on Windows.
+    """
+    proc = subprocess.run(  # noqa: S603
+        [git_bin, *args, "-z"],
+        capture_output=True,
+        cwd=git_root,
+        timeout=10,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    return {os.fsdecode(name) for name in proc.stdout.split(b"\0") if name}
+
+
 def _get_raw_changed_files(git_bin: str, git_root: Path) -> set[str] | None:
     """Run git diff + ls-files and return the union of all changed paths, or None on error."""
-    diff_proc = subprocess.run(  # noqa: S603
-        [git_bin, "diff", "--name-only", "HEAD"],
-        capture_output=True,
-        text=True,
-        cwd=git_root,
-        timeout=10,
-        check=False,
+    commands = (
+        ("diff", "--name-only", "HEAD"),
+        ("diff", "--name-only", "--cached"),
+        ("ls-files", "--others", "--exclude-standard"),
     )
-    cached_proc = subprocess.run(  # noqa: S603
-        [git_bin, "diff", "--name-only", "--cached"],
-        capture_output=True,
-        text=True,
-        cwd=git_root,
-        timeout=10,
-        check=False,
-    )
-    untracked_proc = subprocess.run(  # noqa: S603
-        [git_bin, "ls-files", "--others", "--exclude-standard"],
-        capture_output=True,
-        text=True,
-        cwd=git_root,
-        timeout=10,
-        check=False,
-    )
-    if diff_proc.returncode != 0 or cached_proc.returncode != 0 or untracked_proc.returncode != 0:
-        return None
-    return set(diff_proc.stdout.splitlines()) | set(cached_proc.stdout.splitlines()) | set(untracked_proc.stdout.splitlines())
+    changed: set[str] = set()
+    for args in commands:
+        names = _git_names(git_bin, git_root, args)
+        if names is None:
+            return None
+        changed |= names
+    return changed
 
 
 def _cached_raw_changed_files(git_bin: str, git_root: Path, cache: dict | None) -> set[str] | None:
