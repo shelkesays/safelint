@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -566,7 +567,10 @@ def test_check_lints_a_modified_file_with_a_non_ascii_name(tmp_path: Path) -> No
     _git_repo(root)
     root.joinpath("na\u00efve.py").write_text(_BARE_EXCEPT, encoding="utf-8")
     command = [sys.executable, "-c", "import sys; from safelint.cli import main; sys.exit(main())", "check", ".", "--no-cache", "--format", "json"]
-    proc = subprocess.run(command, cwd=root, check=False, capture_output=True, text=True, encoding="utf-8")
+    # UTF-8 mode: piped stdout on Windows is otherwise written in the ANSI code
+    # page, and the non-ASCII path in the document would not decode here.
+    env = {**os.environ, "PYTHONUTF8": "1"}
+    proc = subprocess.run(command, cwd=root, env=env, check=False, capture_output=True, text=True, encoding="utf-8")
     document = json.loads(proc.stdout)
     assert proc.returncode == 1
     assert document["summary"]["files_checked"] == 1
