@@ -81,8 +81,10 @@ This is why a merge that does not change the version, or a stray final version o
 
 ## The workflows and helpers
 
-- `.github/workflows/publish.yml` - the branch-triggered release (gate -> build
-  -> publish -> github-release). Its filename is kept as `publish.yml` so the
+- `.github/workflows/publish.yml` - the branch-triggered release (gate -> tag ->
+  build -> publish -> github-release). Only `tag` and `github-release` hold a
+  write token; `build`, the job that runs the build backend, has read access
+  and no secret. Its filename is kept as `publish.yml` so the
   PyPI Trusted-Publishing trust is unchanged.
 - `.github/workflows/sync-development.yml` - resets `development` to `main` after
   each `main` push (reset-if-safe: only when `development` has no commits `main`
@@ -113,7 +115,7 @@ Already configured for this repo; documented here for reference and for forks:
 - **`pypi` environment** - with a required-reviewer protection rule (the final
   release gate).
 - **`pypi-rc` environment** - no protection rule (hands-off RC publishing). The
-  `build` job also declares it on the RC path, as the no-gate counterpart to
+  `tag` job also declares it on the RC path, as the no-gate counterpart to
   `release-write`: RCs push only a tag, which the run's own token can do, so no
   long-lived credential is exposed to them.
 - **PyPI Trusted Publishing** - the trusted-publisher entry (or entries) must
@@ -130,5 +132,9 @@ The stages are independent jobs, so a later failure does not undo an earlier
 success. For example, if the tag and PyPI upload succeeded but `github-release`
 failed, the tag and PyPI release are already live - create the GitHub release
 manually for that tag (`gh release create vX.Y.Z --notes-file <notes>
-[--prerelease]`) and fix the workflow, rather than re-running (the gate would
-skip a re-run because the tag now exists).
+[--prerelease]`) and fix the workflow, rather than pushing again (the gate
+skips any new run because the tag now exists).
+
+A failed `build` or `publish` can be retried with "Re-run failed jobs" on the
+same run: `build` checks out the tag the `tag` job already pushed, so it does
+not try to create it a second time.

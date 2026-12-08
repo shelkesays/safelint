@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **The release workflow's build no longer runs with a write token (#292).** `publish.yml`'s `build` job carried `contents: write` for one step, the RC tag push, and on the final path sat in the environment that holds `RELEASE_PAT`, while also running `uv build`, which executes the build backend. Nothing passed either credential to that step, so there was no known exposure; the permission was simply wider than the one step that needed it. Dating the CHANGELOG and pushing the tag are now a separate `tag` job, whose only steps are a checkout and scripts from this repository. `build` follows it with the workflow default of `contents: read`, no environment and no secret, and builds from the tag. Both release paths run both jobs, so no downstream job needs skipped-dependency handling. A side effect: a failed `build` can now be retried with "Re-run failed jobs", where before the retry would have stopped at the tag that already existed.
+
 ## [2.19.0] - 2026-12-08
 
 ### Added
