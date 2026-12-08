@@ -36,7 +36,9 @@ class RunCoverage:
     cases. Under ``ignore = ["SAFE000"]`` the violation that would have named it
     is gone, and a file refused before it is read (oversize, non-regular, or a
     symlink escaping the tree) never produces a violation in the first place,
-    only a stderr warning. ``len(skipped_paths) == files_skipped`` always.
+    only a stderr warning. ``len(skipped_paths) == files_skipped`` for every
+    value the engine builds; nothing enforces it on a caller that constructs
+    one by hand with only the count.
 
     ``by_language`` is a sparse ``{language name: files reached}`` map (#196).
     Sparse by choice: a language that contributed nothing is absent rather

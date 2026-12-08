@@ -33,14 +33,21 @@ _BIDI_ZW_ORDS = (
     *range(0x2066, 0x206A),  # LRI, RLI, FSI, PDI
     0xFEFF,  # ZERO WIDTH NO-BREAK SPACE (BOM)
 )
+
+# Lone surrogates. A POSIX file name that is not valid UTF-8 is decoded with
+# ``surrogateescape``, which stands each undecodable byte in as one of these.
+# They are not characters: a strict UTF-8 stream refuses to encode them, so a
+# path carrying one would abort the JSON / SARIF document it appears in.
+_SURROGATE_ORDS = range(0xD800, 0xE000)
 _CONTROL_TRANSLATION = {
     **{c: f"\\x{c:02x}" for c in _CONTROL_ORDS},
     **{c: f"\\u{c:04x}" for c in _BIDI_ZW_ORDS},
+    **{c: f"\\u{c:04x}" for c in _SURROGATE_ORDS},
 }
 
 
 def visible(text: str) -> str:
-    r"""Replace control and bidi / zero-width chars with visible ``\xNN`` / ``\uNNNN`` escapes."""
+    r"""Replace control, bidi / zero-width and lone-surrogate chars with visible ``\xNN`` / ``\uNNNN`` escapes."""
     return text.translate(_CONTROL_TRANSLATION)
 
 
