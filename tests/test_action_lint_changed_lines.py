@@ -10,6 +10,7 @@ that the mock agrees with itself.
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -494,6 +495,7 @@ def test_path_matcher_reads_an_escape_and_a_windows_separator_alike(monkeypatch:
     assert match("other.py") == "other.py"
 
 
+@pytest.mark.skipif(os.sep == "\\", reason="on Windows the backslash is the separator, and pathlib has already read it as one")
 def test_path_matcher_does_not_read_a_backslash_as_a_slash_off_windows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(action.Shown, "SEPARATOR", "/")
     match = action.path_matcher(action.Repo("git", tmp_path), {"pkg/x.py": "pkg/x.py"})
@@ -501,8 +503,7 @@ def test_path_matcher_does_not_read_a_backslash_as_a_slash_off_windows(monkeypat
     assert match("pkg\\x.py") == "pkg\\x.py"
 
 
-def test_path_matcher_finds_a_name_that_is_not_utf8_however_safelint_printed_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(action.Shown, "SEPARATOR", "/")
+def test_path_matcher_finds_a_name_that_is_not_utf8_however_safelint_printed_it(tmp_path: Path) -> None:
     names = action.shown_names({"x\udcff.py": action.Change("A")})
     assert names == {"x\\udcff.py": "x\udcff.py"}
     match = action.path_matcher(action.Repo("git", tmp_path), names)
@@ -739,6 +740,7 @@ def test_main_passes_a_change_with_no_source_files(project: _Project, monkeypatc
 
 def test_main_turns_a_setup_failure_into_one_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GITHUB_WORKSPACE", raising=False)
     monkeypatch.setenv("INPUT_FAIL_ON", "error")
     assert action.main() == action.ExitCode.FAILED
     out = capsys.readouterr().out
