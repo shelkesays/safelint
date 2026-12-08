@@ -98,8 +98,13 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
-  build:
-    name: Date changelog, tag, build
+  # The one job that writes to the repository, kept apart from `build` so that
+  # nothing which runs third-party code shares its permissions (#292). Its
+  # steps are a checkout and two scripts from this repository: no installer, no
+  # build backend. Both release paths run it, so no job downstream ever has a
+  # skipped dependency to reason about.
+  tag:
+    name: Date changelog and tag
     needs: gate
     if: needs.gate.outputs.release == 'true'
     runs-on: ubuntu-latest
@@ -125,15 +130,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-          # Do NOT persist the token in .git/config: ``uv build`` below runs the
-          # build backend, so a persisted RELEASE_PAT could be read by backend
-          # code. The push step instead injects the PAT into an explicit remote
-          # URL for that single command.
+          # Do NOT persist the token in .git/config. The push step injects its
+          # token into an explicit remote URL for that single command.
           persist-credentials: false
-
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
-        with:
-          python-version: "3.11"
 
       - name: Date CHANGELOG (final only), tag, and push
         env:
@@ -206,6 +205,28 @@ jobs:
           else
             git push "$REPO_URL" "v$VERSION"
           fi
+
+  build:
+    name: Build
+    needs: [gate, tag]
+    if: needs.gate.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    # No `permissions:` and no environment: the workflow default of
+    # `contents: read` is all a build needs. `uv build` runs the build backend,
+    # which is arbitrary code as far as this workflow is concerned, and this job
+    # has neither a write token nor RELEASE_PAT within its reach.
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # Build the tagged commit, not the pushed one: on the final path the
+          # tag sits on the CHANGELOG date-stamp commit the `tag` job made.
+          ref: refs/tags/v${{ needs.gate.outputs.version }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          python-version: "3.11"
 
       - name: Verify tag matches project version
         env:
@@ -297,7 +318,8 @@ jobs:
           # artifact), so there is no local .git. Target the repo via GH_REPO and
           # drop --verify-tag, which shells out to local git and would fail with
           # "not a git repository". The tag is guaranteed to exist already: the
-          # build job created + pushed it, and this job needs [build, publish].
+          # tag job created + pushed it, `build` needs that job, and this job
+          # needs [build, publish].
           FLAGS=(--title "v$VERSION" --notes-file release-notes.md)
           if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
           gh release create "v$VERSION" "${FLAGS[@]}"
