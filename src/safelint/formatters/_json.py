@@ -155,7 +155,8 @@ def _build_summary(
     a consumer can report which file lost coverage. It is the only machine-
     readable route to those names when ``ignore = ["SAFE000"]`` silences the
     violation, or when the file was refused before being read and produced no
-    violation at all. Always ``len(skipped_paths) == files_skipped``.
+    violation at all. ``len(skipped_paths) == files_skipped`` whenever the
+    coverage came from the engine, as it does for every CLI run.
     """
     violations_list = list(violations)
     n_errors = sum(1 for v in violations_list if v.severity == "error")

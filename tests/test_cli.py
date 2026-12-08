@@ -84,6 +84,12 @@ def test_visible_escapes_ansi_and_control_but_keeps_tab() -> None:
     assert _visible("plain text") == "plain text"  # ordinary text untouched
 
 
+def test_visible_escapes_the_surrogates_of_a_name_that_is_not_utf8() -> None:
+    shown = _visible("x\udcff.py")  # what ``os.fsdecode(b"x\xff.py")`` gives on POSIX
+    assert shown == "x\\udcff.py"
+    assert shown.encode("utf-8") == b"x\\udcff.py"
+
+
 def test_visible_neutralises_unicode_bidi_and_zero_width() -> None:
     """Trojan Source code points (bidi override, zero-width) become ``\\uNNNN``."""
     assert _visible("a\u202eb") == "a\\u202eb"  # RIGHT-TO-LEFT OVERRIDE
