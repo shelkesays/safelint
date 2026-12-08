@@ -86,7 +86,13 @@ runs:
         SAFELINT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         SAFELINT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         SAFELINT_ACTION_PATH: ${{ github.action_path }}
-      # `--no-project --no-config`: the working directory is the caller's
-      # checkout, and neither its project nor its uv settings have any say in
-      # how this script runs.
-      run: uv run --no-project --no-config --python ">=3.11" "$SAFELINT_ACTION_PATH/scripts/action/lint_changed_lines.py"
+      # The script is started from outside the checkout and finds it through
+      # GITHUB_WORKSPACE. uv looks for a `.venv` in the working directory and
+      # its parents when it picks an interpreter, and one committed in the pull
+      # request would otherwise be the interpreter that runs this script.
+      # `--no-project --no-config` keep the rest of the caller's uv setup out
+      # of it as well. The variables, not `runner.temp` and
+      # `github.workspace`, because only they are right inside a container job.
+      run: |
+        cd "$RUNNER_TEMP"
+        uv run --no-project --no-config --python ">=3.11" "$SAFELINT_ACTION_PATH/scripts/action/lint_changed_lines.py"
