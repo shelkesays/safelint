@@ -2136,7 +2136,18 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Unreleased">
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2190-2026-12-08" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.19.0 - 2026-12-08
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2.19.0 - 2026-12-08">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -4759,7 +4770,18 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Unreleased">
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2190-2026-12-08" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.19.0 - 2026-12-08
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2.19.0 - 2026-12-08">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -7276,7 +7298,8 @@
 <p>All notable changes to this project will be documented in this file.</p>
 <p>The format is based on <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>,
 and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
-<h2 id="unreleased"><a href="https://github.com/shelkesays/safelint/compare/v2.18.1...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Permanent link">#</a></h2>
+<h2 id="unreleased"><a href="https://github.com/shelkesays/safelint/compare/v2.19.0...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Permanent link">#</a></h2>
+<h2 id="2190-2026-12-08"><a href="https://github.com/shelkesays/safelint/compare/v2.18.1...v2.19.0">2.19.0</a> - 2026-12-08<a class="headerlink" href="#2190-2026-12-08" title="Permanent link">#</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">#</a></h3>
 <ul>
 <li><strong>A GitHub Action that lints the lines a pull request changed (#230, phase 1).</strong> One step, <code>uses: shelkesays/safelint@v2</code>, with no glue script. It runs safelint over the files the pull request touches and reports a finding only when the change is responsible for it: a finding whose <code>lineno..end_lineno</code> span overlaps an added or modified line (so growing an existing function counts), a file-level finding only when the file is new, and <code>test_coupling</code> for any touched file. Everything else in the changed files is counted in the summary and not reported, which is what makes the action usable on a codebase that is not clean yet. Results are workflow annotations on the lines plus a table in the job summary; the job fails only when a reported finding meets <code>fail-on</code>. A file safelint could not parse is reported as a warning on the file, from the <code>summary.skipped_paths</code> field described below, never passed over as clean. <strong>No comment of any kind is posted in this phase</strong>, so <code>contents: read</code> is the only permission needed. A file with a name outside ASCII is linted like any other (the action turns off git's quoting of such names for the run, which would otherwise hide the file from safelint's changed-file detection), and with a <code>safelint-version</code> older than 2.19.0 a changed file whose name git quotes regardless (a control character, a double quote or a backslash) gets the same not-analysed warning, since those releases cannot see it (#295, fixed below). Inputs: <code>fail-on</code>, <code>base</code>, <code>path</code>, <code>config</code>, <code>languages</code>, <code>safelint-version</code>. Documented in the new GitHub Action page (<code>docs/github-action.md</code>).</li>
