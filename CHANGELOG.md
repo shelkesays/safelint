@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.19.0] - 2026-12-08
+
 ### Added
 
 - **A GitHub Action that lints the lines a pull request changed (#230, phase 1).** One step, `uses: shelkesays/safelint@v2`, with no glue script. It runs safelint over the files the pull request touches and reports a finding only when the change is responsible for it: a finding whose `lineno..end_lineno` span overlaps an added or modified line (so growing an existing function counts), a file-level finding only when the file is new, and `test_coupling` for any touched file. Everything else in the changed files is counted in the summary and not reported, which is what makes the action usable on a codebase that is not clean yet. Results are workflow annotations on the lines plus a table in the job summary; the job fails only when a reported finding meets `fail-on`. A file safelint could not parse is reported as a warning on the file, from the `summary.skipped_paths` field described below, never passed over as clean. **No comment of any kind is posted in this phase**, so `contents: read` is the only permission needed. A file with a name outside ASCII is linted like any other (the action turns off git's quoting of such names for the run, which would otherwise hide the file from safelint's changed-file detection), and with a `safelint-version` older than 2.19.0 a changed file whose name git quotes regardless (a control character, a double quote or a backslash) gets the same not-analysed warning, since those releases cannot see it (#295, fixed below). Inputs: `fail-on`, `base`, `path`, `config`, `languages`, `safelint-version`. Documented in the new GitHub Action page (`docs/github-action.md`).
@@ -1970,7 +1972,8 @@ This release adds the foundations needed by editor integrations and the upcoming
 - Pre-commit hook integration.
 - `--mode=ci` and `--fail-on` CLI flags.
 
-[Unreleased]: https://github.com/shelkesays/safelint/compare/v2.18.1...HEAD
+[Unreleased]: https://github.com/shelkesays/safelint/compare/v2.19.0...HEAD
+[2.19.0]: https://github.com/shelkesays/safelint/compare/v2.18.1...v2.19.0
 [2.18.1]: https://github.com/shelkesays/safelint/compare/v2.18.0...v2.18.1
 [2.18.0]: https://github.com/shelkesays/safelint/compare/v2.17.2...v2.18.0
 [2.17.2]: https://github.com/shelkesays/safelint/compare/v2.17.1...v2.17.2
