@@ -29,7 +29,7 @@ The action runs SafeLint over the files the pull request touches and keeps a fin
 
 | Finding | Reported when |
 |---|---|
-| A finding with a line span (most rules) | Its `lineno..end_lineno` span overlaps a line the pull request added or modified. Growing an existing function past the length limit counts, because the function's span contains the new lines. |
+| A finding with a line span (most rules) | Its `lineno..end_lineno` span overlaps a line the pull request added or modified. Growing an existing function past the length limit counts, because the function's span contains the new lines. A finding with a line and no end line is on that one line. |
 | A file-level finding (no line span) | The file is new in the pull request. An existing file had it before the change. |
 | `test_coupling` | The file is touched at all, since the rule is about a source file changing without its test. |
 | Anything in a file that was only renamed, or on lines the pull request left alone | Never. The count of such findings is stated in the summary so the number is not hidden. |
@@ -64,7 +64,7 @@ Every input is optional.
 | `path` | the workspace root | Directory of the checkout, relative to the workspace. Set it to the same value when `actions/checkout` was given a `path`. |
 | `config` | discovered | Path to a configuration file, or to the directory holding one, relative to the repository root. Left empty, SafeLint finds `safelint.toml` or `[tool.safelint]` in `pyproject.toml` from the repository root as it does on the command line. |
 | `languages` | `all` | Comma-separated grammar extras to install, such as `python,typescript`. Narrowing it makes the install smaller, and nothing else: a changed file whose grammar was left out is not linted, and if that is true of every changed source file the job fails with SafeLint's own "no files linted" error instead of passing. |
-| `safelint-version` | latest stable | Exact SafeLint version to install from PyPI, such as `2.19.0`. Pin it when the job has to be reproducible. |
+| `safelint-version` | latest stable | Exact SafeLint version to install from PyPI, such as `2.19.0`. Pin it when the job has to be reproducible. Left empty, each run asks PyPI for the latest release, including on a runner that keeps uv's cache between jobs. |
 
 The job fails (exit status 1) only when a *reported* finding meets `fail-on`. Findings on lines the pull request did not touch never fail it.
 
@@ -115,6 +115,7 @@ To pin the action itself, use a full commit sha in place of `v2`, as you would f
 ## What the action does to the checkout
 
 - SafeLint always runs from the root of the repository, so the whole change is linted whatever directory the job is in.
+- The action's own script is started from the runner's temporary directory, not from the checkout, so a `.venv` committed in the pull request cannot become the interpreter that runs it.
 - It installs [uv](https://docs.astral.sh/uv/) if the job does not already have it, and uses uv to run SafeLint in an isolated environment. A uv that an earlier step set up is left as it is.
 - While SafeLint runs, `HEAD` is soft-reset to the merge base so the change is visible as uncommitted work (that is what SafeLint's git-modified mode and `test_coupling` read). No file in the working tree is touched, and `HEAD` is put back afterwards, including when the run fails.
 - A shallow checkout stays shallow: the one base commit is fetched at depth 1.

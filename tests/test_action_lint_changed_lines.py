@@ -142,9 +142,10 @@ def test_read_inputs_reads_every_value() -> None:
             "SAFELINT_PR_BASE_SHA": "abc",
             "SAFELINT_PR_HEAD_SHA": "def",
             "INPUT_PATH": " checkout ",
+            "GITHUB_WORKSPACE": "/work/repo",
         }
     )
-    assert inputs == action.Inputs("warning", "main", "cfg/safelint.toml", "safelint[python,rust,go]==2.19.0rc1", "abc", "def", "checkout")
+    assert inputs == action.Inputs("warning", "main", "cfg/safelint.toml", "safelint[python,rust,go]==2.19.0rc1", "abc", "def", "checkout", "/work/repo")
 
 
 @pytest.mark.parametrize(
@@ -314,6 +315,12 @@ def test_added_ranges_ignore_a_hunk_that_only_deletes(project: _Project) -> None
     assert action.added_ranges(project.repo, project.base, "old.py", action.Change("M")) == [(75, 75)]
 
 
+def test_added_ranges_do_not_join_hunks_under_a_configured_inter_hunk_context(project: _Project) -> None:
+    _git(project.root, "config", "diff.interHunkContext", "500")
+    _write(project.root, "old.py", _OLD.replace("    x3 = 3\n", "").replace("    return 2\n", "    return 9\n"))
+    assert action.added_ranges(project.repo, project.base, "old.py", action.Change("M")) == [(75, 75)]
+
+
 # ── Running safelint ──────────────────────────────────────────────────────────
 
 
@@ -332,6 +339,12 @@ def test_safelint_command_pins_the_install_away_from_the_checkout(monkeypatch: p
     monkeypatch.setattr(action.shutil, "which", lambda name: f"/bin/{name}")
     command = action.safelint_command(_inputs(requirement="safelint[python]==2.19.0"))
     assert command == ["/bin/uv", "tool", "run", "--no-config", "--from", "safelint[python]==2.19.0", "safelint"]
+
+
+def test_safelint_command_looks_for_the_latest_release_when_no_version_is_pinned(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(action.shutil, "which", lambda name: f"/bin/{name}")
+    command = action.safelint_command(_inputs())
+    assert command == ["/bin/uv", "tool", "run", "--refresh", "--no-config", "--from", "safelint[all]", "safelint"]
 
 
 def test_safelint_command_without_uv(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -374,6 +387,12 @@ def test_check_passes_the_inputs_through_and_relays_stderr(tmp_path: Path, capsy
     document = action._check(echo, _inputs(fail_on="warning", config="-cfg"), tmp_path)
     assert document["argv"] == ["check", ".", "--format", "json", "--no-cache", "--fail-on=warning", "--config=-cfg"]
     assert capsys.readouterr().err.splitlines() == ["[safelint] ::error::forged"]
+
+
+def test_check_keeps_the_bytes_of_a_name_that_is_not_utf8(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    raw = _python("import sys; sys.stderr.buffer.write(b'warn \\xff\\n'); sys.stdout.buffer.write(b'{\"filepath\": \"x\\xff.py\"}')")
+    assert action._check(raw, _inputs(), tmp_path) == {"filepath": "x\udcff.py"}
+    assert capsys.readouterr().err.splitlines() == ["[safelint] warn \ufffd"]
 
 
 def test_check_without_optional_inputs(tmp_path: Path) -> None:
@@ -453,18 +472,47 @@ def test_shown_names_follow_safelint_for_an_awkward_filename() -> None:
     assert action.shown_names(changes) == {"plain.py": "plain.py", "odd\\x1b\\u202e.py": "odd\x1b\u202e.py"}
 
 
-@pytest.mark.parametrize("twin", ("a\\x01.py", "a/x01.py"))
-def test_shown_names_refuse_two_files_that_print_alike(twin: str) -> None:
+@pytest.mark.parametrize(["separator", "twin"], (["/", "a\\x01.py"], ["\\", "a\\x01.py"], ["\\", "a/x01.py"]))
+def test_shown_names_refuse_two_files_that_print_alike(monkeypatch: pytest.MonkeyPatch, separator: str, twin: str) -> None:
+    monkeypatch.setattr(action.Shown, "SEPARATOR", separator)
     changes = {"a\x01.py": action.Change("A"), twin: action.Change("M")}
     with pytest.raises(action.ActionError, match="cannot be told apart"):
         action.shown_names(changes)
 
 
+def test_shown_names_keep_a_backslash_apart_from_a_slash_off_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(action.Shown, "SEPARATOR", "/")
+    changes = {"pkg\\x.py": action.Change("A"), "pkg/x.py": action.Change("M")}
+    assert action.shown_names(changes) == {"pkg\\x.py": "pkg\\x.py", "pkg/x.py": "pkg/x.py"}
+
+
 @pytest.mark.parametrize("printed", ("bi\\u202edi.py", "bi/u202edi.py"))
-def test_path_matcher_reads_an_escape_and_a_windows_separator_alike(tmp_path: Path, printed: str) -> None:
+def test_path_matcher_reads_an_escape_and_a_windows_separator_alike(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, printed: str) -> None:
+    monkeypatch.setattr(action.Shown, "SEPARATOR", "\\")
     match = action.path_matcher(action.Repo("git", tmp_path), {"bi\\u202edi.py": "bi\u202edi.py"})
     assert match(printed) == "bi\\u202edi.py"
     assert match("other.py") == "other.py"
+
+
+def test_path_matcher_does_not_read_a_backslash_as_a_slash_off_windows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(action.Shown, "SEPARATOR", "/")
+    match = action.path_matcher(action.Repo("git", tmp_path), {"pkg/x.py": "pkg/x.py"})
+    assert match("pkg/x.py") == "pkg/x.py"
+    assert match("pkg\\x.py") == "pkg\\x.py"
+
+
+def test_path_matcher_finds_a_name_that_is_not_utf8_however_safelint_printed_it(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(action.Shown, "SEPARATOR", "/")
+    names = action.shown_names({"x\udcff.py": action.Change("A")})
+    assert names == {"x\\udcff.py": "x\udcff.py"}
+    match = action.path_matcher(action.Repo("git", tmp_path), names)
+    assert match("x\udcff.py") == "x\\udcff.py"
+    assert match("x\\udcff.py") == "x\\udcff.py"
+
+
+def test_parse_finding_makes_the_message_printable() -> None:
+    finding = action.parse_finding({"filepath": "a.py", "message": "no test for x\udcff.py"}, str)
+    assert finding.message == "no test for x\\udcff.py"
 
 
 def test_parse_finding_coerces_a_loose_entry() -> None:
@@ -483,7 +531,8 @@ def test_parse_finding_coerces_a_loose_entry() -> None:
         [{"rule": "test_coupling", "lineno": 0, "end_lineno": None}, action.Change("M"), [], True],
         [{"lineno": 0, "end_lineno": None}, action.Change("A"), [], True],
         [{"lineno": 0, "end_lineno": None}, action.Change("M"), [(1, 99)], False],
-        [{"lineno": 9, "end_lineno": None}, action.Change("M"), [(1, 99)], False],
+        [{"lineno": 9, "end_lineno": None}, action.Change("M"), [(1, 99)], True],
+        [{"lineno": 9, "end_lineno": None}, action.Change("M"), [(1, 8), (10, 99)], False],
         [{"lineno": 4, "end_lineno": 5}, action.Change("M"), [(5, 5)], True],
         [{"lineno": 4, "end_lineno": 5}, action.Change("M"), [(1, 3), (6, 9)], False],
         [{"lineno": 10, "end_lineno": 90}, action.Change("M"), [(40, 41)], True],
@@ -620,7 +669,7 @@ def test_emit_warns_once_when_skips_are_only_counted(capsys: pytest.CaptureFixtu
 def _run_main(project: _Project, monkeypatch: pytest.MonkeyPatch, *, cwd: Path | None = None, **env: str) -> int:
     """Run ``main`` in *project* (or from *cwd*) with the real safelint standing in for the installed one."""
     monkeypatch.chdir(cwd or project.root)
-    for name in ("INPUT_FAIL_ON", "INPUT_BASE", "INPUT_CONFIG", "INPUT_LANGUAGES", "INPUT_SAFELINT_VERSION", "INPUT_PATH", "GITHUB_STEP_SUMMARY"):
+    for name in ("INPUT_FAIL_ON", "INPUT_BASE", "INPUT_CONFIG", "INPUT_LANGUAGES", "INPUT_SAFELINT_VERSION", "INPUT_PATH", "GITHUB_STEP_SUMMARY", "GITHUB_WORKSPACE"):
         monkeypatch.delenv(name, raising=False)
     for name, value in project.env(**env).items():
         monkeypatch.setenv(name, value)
@@ -701,6 +750,13 @@ def test_main_turns_a_setup_failure_into_one_error(tmp_path: Path, monkeypatch: 
 def test_main_finds_a_checkout_made_somewhere_else(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     assert _run_main(project, monkeypatch, cwd=project.root.parent, INPUT_PATH=project.root.name) == action.ExitCode.BLOCKING
     assert "::error file=new.py,line=4,endLine=5,title=SAFE201 bare_except::" in capsys.readouterr().out
+
+
+def test_main_finds_the_checkout_through_the_workspace_when_started_elsewhere(project: _Project, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    elsewhere = tmp_path.joinpath("elsewhere")
+    elsewhere.mkdir()
+    status = _run_main(project, monkeypatch, cwd=elsewhere, GITHUB_WORKSPACE=str(project.root.parent), INPUT_PATH=project.root.name)
+    assert status == action.ExitCode.BLOCKING
 
 
 def test_main_lints_a_file_with_a_name_git_would_quote(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

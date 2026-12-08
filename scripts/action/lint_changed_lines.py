@@ -58,14 +58,19 @@ class Shown:
     r"""How safelint prints a path: the characters it replaces, and with what.
 
     Mirrors ``visible`` in ``safelint.core._diagnostics`` (C0 except tab, DEL
-    and C1 become ``\xNN``; bidi and zero-width characters become ``\uNNNN``).
-    This script cannot import safelint, which lives in another environment, so
-    a test holds the two tables equal.
+    and C1 become ``\xNN``; bidi and zero-width characters, and the lone
+    surrogates that stand for the bytes of a name that is not UTF-8, become
+    ``\uNNNN``). This script cannot import safelint, which lives in another
+    environment, so a test holds the two tables equal.
+
+    ``SEPARATOR`` is the path separator of the platform safelint ran on.
     """
+
+    SEPARATOR: ClassVar[str] = os.sep
 
     TABLE: ClassVar[dict[int, str]] = {
         **{code: f"\\x{code:02x}" for code in (*range(0x09), *range(0x0A, 0x20), 0x7F, *range(0x80, 0xA0))},
-        **{code: f"\\u{code:04x}" for code in (0x061C, *range(0x200B, 0x2010), *range(0x202A, 0x202F), 0x2060, *range(0x2066, 0x206A), 0xFEFF)},
+        **{code: f"\\u{code:04x}" for code in (0x061C, *range(0x200B, 0x2010), *range(0x202A, 0x202F), 0x2060, *range(0x2066, 0x206A), 0xFEFF, *range(0xD800, 0xE000))},
     }
 
 
@@ -84,6 +89,7 @@ class Inputs:
     pr_base_sha: str
     pr_head_sha: str
     path: str = ""
+    workspace: str = ""
 
 
 @dataclass(frozen=True)
@@ -186,6 +192,7 @@ def read_inputs(env: Mapping[str, str]) -> Inputs:
         pr_base_sha=env.get("SAFELINT_PR_BASE_SHA", "").strip(),
         pr_head_sha=env.get("SAFELINT_PR_HEAD_SHA", "").strip(),
         path=env.get("INPUT_PATH", "").strip(),
+        workspace=env.get("GITHUB_WORKSPACE", "").strip(),
     )
 
 
@@ -325,11 +332,13 @@ def added_ranges(repo: Repo, base: str, path: str, change: Change) -> list[tuple
     """Return the inclusive line ranges *path* gained or had modified since *base*.
 
     Only hunk headers are read, never the file headers, so no path has to be
-    parsed back out of the patch. A rename passes both names so git can pair
+    parsed back out of the patch. ``--inter-hunk-context=0`` keeps a configured
+    ``diff.interHunkContext`` from joining two edits into one hunk, which would
+    count the untouched lines between them as changed. A rename passes both names so git can pair
     them; with one name it would report the whole file as added.
     """
     paths = [path] if change.old_path is None else [change.old_path, path]
-    flags = ["--unified=0", "-M", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--text"]
+    flags = ["--unified=0", "--inter-hunk-context=0", "-M", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--text"]
     patch = git_text(repo, ["--literal-pathspecs", "diff", *flags, base, "--", *paths])
     ranges: list[tuple[int, int]] = []
     for match in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", patch, flags=re.MULTILINE):
@@ -350,12 +359,18 @@ def safelint_command(inputs: Inputs) -> list[str]:
     and a ``uv.toml`` or ``[tool.uv]`` table there must not be able to point
     the install at a different index. A caller who needs a mirror sets
     ``UV_INDEX_URL`` in the workflow, which the pull request cannot edit.
+
+    Without a pinned version the request is for the latest release, and uv
+    would otherwise answer it from an environment it cached on an earlier run
+    (a self-hosted runner, or a job that restores uv's cache). ``--refresh``
+    makes it look again. A pinned version has one answer and keeps the cache.
     """
     uv_bin = shutil.which("uv")
     if not uv_bin:
         msg = "uv is not on PATH"
         raise ActionError(msg)
-    return [uv_bin, "tool", "run", "--no-config", "--from", inputs.requirement, "safelint"]
+    refresh = [] if "==" in inputs.requirement else ["--refresh"]
+    return [uv_bin, "tool", "run", *refresh, "--no-config", "--from", inputs.requirement, "safelint"]
 
 
 def safelint_env(env: Mapping[str, str]) -> dict[str, str]:
@@ -411,19 +426,22 @@ def _check(command: Sequence[str], inputs: Inputs, cwd: Path) -> dict:
     if inputs.config:
         args.append(f"--config={inputs.config}")
     try:
-        proc = subprocess.run(args, capture_output=True, check=False, cwd=cwd, env=safelint_env(os.environ), timeout=1800, text=True, encoding="utf-8", errors="replace")  # noqa: S603
+        proc = subprocess.run(args, capture_output=True, check=False, cwd=cwd, env=safelint_env(os.environ), timeout=1800)  # noqa: S603
     except (OSError, subprocess.TimeoutExpired) as err:
         msg = f"safelint could not run: {err}"
         raise ActionError(msg) from err
     # Prefixed so that nothing safelint or the installer prints can sit at the
     # start of a line and be read by the runner as a workflow command.
-    for line in proc.stderr.splitlines():
+    for line in proc.stderr.decode("utf-8", "replace").splitlines():
         print(f"[safelint] {line}", file=sys.stderr)
     if proc.returncode not in (ExitCode.CLEAN, ExitCode.BLOCKING):
         msg = f"safelint exited with status {proc.returncode}; its output is in the log above"
         raise ActionError(msg)
     try:
-        document = json.loads(proc.stdout)
+        # A file name that is not UTF-8 reaches here as raw bytes from a safelint
+        # older than 2.19.0. ``surrogateescape`` keeps them, as git's listing
+        # does, so the name still matches; ``replace`` would lose the file.
+        document = json.loads(proc.stdout.decode("utf-8", "surrogateescape"))
     except ValueError as err:
         msg = f"safelint did not print a JSON document: {err}"
         raise ActionError(msg) from err
@@ -495,20 +513,27 @@ def shown_names(changes: Mapping[str, Change]) -> dict[str, str]:
 
 
 def _slashed(path: str) -> str:
-    """Return *path* with every backslash as a slash.
+    r"""Return *path* in the form names are compared in.
 
-    The backslash of an escape safelint printed and the backslash of a Windows
-    separator look the same in its output, so names are compared in this form.
+    On Windows the backslash of an escape safelint printed and the backslash of
+    a separator look the same in its output, so every backslash is read as a
+    slash. Anywhere else a backslash is an ordinary character of the name, and
+    ``pkg\x.py`` is not ``pkg/x.py``, so the path is left alone.
     """
-    return path.replace("\\", "/")
+    return path.replace("\\", "/") if Shown.SEPARATOR == "\\" else path
 
 
 def path_matcher(repo: Repo, names: Mapping[str, str]) -> Callable[[str], str]:
-    """Return the function that turns a path safelint printed into the changed file's shown name."""
+    """Return the function that turns a path safelint printed into the changed file's shown name.
+
+    The printed path goes through the same table first. A current safelint has
+    already applied it, and applying it twice changes nothing; an older one
+    leaves the bytes of a name that is not UTF-8 as they are.
+    """
     by_slashed = {_slashed(shown): shown for shown in names}
 
     def match(filepath: str) -> str:
-        path = repo_path(repo, filepath)
+        path = repo_path(repo, filepath).translate(Shown.TABLE)
         return by_slashed.get(_slashed(path), path)
 
     return match
@@ -530,7 +555,7 @@ def parse_finding(raw: Mapping[str, object], to_repo_path: Callable[[str], str])
         lineno=_int_or_none(raw.get("lineno")) or 0,
         end_lineno=_int_or_none(raw.get("end_lineno")),
         column_start=_int_or_none(raw.get("column_start")),
-        message=str(raw.get("message", "")),
+        message=str(raw.get("message", "")).translate(Shown.TABLE),
     )
 
 
@@ -542,15 +567,18 @@ def in_scope(finding: Finding, change: Change | None, ranges: Callable[[], list[
     * A file-level finding (no line span): only when the file is new, since an
       existing file had it before the change.
     * Anything else: when its ``lineno..end_lineno`` span overlaps a line the
-      change added or modified, so growing an existing function counts.
+      change added or modified, so growing an existing function counts. A
+      finding with a line and no end line (a parse error, or any finding from
+      a safelint older than 1.7.0) is on that one line.
     """
     if change is None:
         return False
     if finding.rule == "test_coupling" or change.is_new:
         return True
-    if finding.end_lineno is None or finding.lineno < 1:
+    if finding.lineno < 1:
         return False
-    return any(start <= finding.end_lineno and finding.lineno <= end for start, end in ranges())
+    last = finding.lineno if finding.end_lineno is None else finding.end_lineno
+    return any(start <= last and finding.lineno <= end for start, end in ranges())
 
 
 def build_report(document: Mapping[str, object], changes: Mapping[str, Change], lookup: Callable[[str], list[tuple[int, int]]], to_repo_path: Callable[[str], str]) -> Report:
@@ -667,7 +695,9 @@ def emit(report: Report, summary_file: str) -> None:
 
 def lint_changed_lines(inputs: Inputs) -> Report:
     """Run the whole sequence for *inputs* and return the report."""
-    repo = open_repo(Path.cwd().joinpath(inputs.path).resolve())
+    # The step runs outside the checkout, so the workspace arrives as an input.
+    # Run by hand without one, the current directory stands in for it.
+    repo = open_repo(Path.cwd().joinpath(inputs.workspace, inputs.path).resolve())
     parents = head_parents(repo)
     base = merge_base(repo, locate_base(repo, choose_base(inputs, parents)), parents)
     changes = changed_files(repo, base)
