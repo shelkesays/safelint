@@ -63,7 +63,7 @@ runs:
 
     - name: Install uv
       if: steps.uv.outputs.present != 'true'
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       with:
         # Nothing here is worth a cache entry in the caller's repository, and
         # the problem matchers would annotate the caller's own later steps.
