@@ -26,9 +26,12 @@ if TYPE_CHECKING:
 
 
 def _load() -> ModuleType:
-    """Load the action script as a module."""
+    """Load the action script as a module, with its directory importable as it is when run."""
     name = "lint_changed_lines"
-    path = Path(__file__).resolve().parents[1].joinpath("scripts", "action", f"{name}.py")
+    folder = Path(__file__).resolve().parents[1].joinpath("scripts", "action")
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+    path = folder.joinpath(f"{name}.py")
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None
     assert spec.loader is not None
@@ -667,10 +670,16 @@ def test_emit_warns_once_when_skips_are_only_counted(capsys: pytest.CaptureFixtu
 # ── End to end ────────────────────────────────────────────────────────────────
 
 
-def _run_main(project: _Project, monkeypatch: pytest.MonkeyPatch, *, cwd: Path | None = None, **env: str) -> int:
-    """Run ``main`` in *project* (or from *cwd*) with the real safelint standing in for the installed one."""
+def _run_main(project: _Project, monkeypatch: pytest.MonkeyPatch, *, cwd: Path | None = None, keep: bool = False, **env: str) -> int:
+    """Run ``main`` in *project* (or from *cwd*) with the real safelint standing in for the installed one.
+
+    The pull request comment variables are cleared so no test comments by
+    accident, unless *keep* says the caller set them on purpose.
+    """
     monkeypatch.chdir(cwd or project.root)
-    for name in ("INPUT_FAIL_ON", "INPUT_BASE", "INPUT_CONFIG", "INPUT_LANGUAGES", "INPUT_SAFELINT_VERSION", "INPUT_PATH", "GITHUB_STEP_SUMMARY", "GITHUB_WORKSPACE"):
+    inputs = ("INPUT_FAIL_ON", "INPUT_BASE", "INPUT_CONFIG", "INPUT_LANGUAGES", "INPUT_SAFELINT_VERSION", "INPUT_PATH")
+    comment = () if keep else ("SAFELINT_PR_NUMBER", "SAFELINT_TOKEN")
+    for name in (*inputs, "GITHUB_STEP_SUMMARY", "GITHUB_WORKSPACE", *comment):
         monkeypatch.delenv(name, raising=False)
     for name, value in project.env(**env).items():
         monkeypatch.setenv(name, value)

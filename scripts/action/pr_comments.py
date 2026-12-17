@@ -1,0 +1,362 @@
+"""Post the action's findings on the pull request without churning the comments (#230, phase 2).
+
+Imported by ``lint_changed_lines.py``. Standard library only, like the rest of
+the action: it runs in the caller's workflow with whatever Python uv finds.
+
+Two kinds of comment are kept up to date:
+
+* **One summary comment** on the conversation, edited in place on every run.
+  It is only created once there is something to say, so a clean pull request
+  gets no comment at all.
+* **One review comment per error**, on the line. Each carries a hidden key
+  built from the file, the rule, the message with its numbers taken out, and
+  its position among the findings that share all three. Lines moving, the
+  flagged line being edited and the count in a message changing all leave the
+  key alone, so the comment is edited (which notifies nobody) instead of being
+  deleted and posted again. It is deleted when the finding is fixed.
+
+A comment is only ever edited or deleted when it was written by the action's
+own login *and* starts with the action's marker for this job, so a marker
+quoted in somebody else's comment, or the comments of another safelint job on
+the same pull request, are never touched.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import hashlib
+import html
+import json
+import re
+from typing import TYPE_CHECKING, Any, Protocol
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+import urllib.request
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+
+class Mode:
+    """Values of the ``comments`` input."""
+
+    ERRORS = "errors"
+    NONE = "none"
+    ALL = (ERRORS, NONE)
+
+
+# The logins whose comments the action may edit or delete: the one the default
+# ``GITHUB_TOKEN`` posts as. #231 adds an organisation's own app.
+OWN_LOGINS = frozenset({"github-actions[bot]"})
+
+# GitHub refuses a comment body over 65536 characters; this leaves room for the marker.
+BODY_LIMIT = 60000
+
+# At 100 comments a page this reads up to 3000 of them, far more than any one
+# job keeps, and it puts a bound on a pull request flooded by someone else.
+MAX_PAGES = 30
+
+
+class FindingLike(Protocol):
+    """The parts of a finding this module reads (read-only, so a frozen dataclass satisfies it)."""
+
+    @property
+    def code(self) -> str:
+        """The rule's code, such as ``SAFE101``."""
+
+    @property
+    def rule(self) -> str:
+        """The rule's name."""
+
+    @property
+    def path(self) -> str:
+        """The file, as safelint printed it."""
+
+    @property
+    def lineno(self) -> int:
+        """The first line of the finding."""
+
+    @property
+    def end_lineno(self) -> int | None:
+        """The last line of the finding, when it has a span."""
+
+    @property
+    def message(self) -> str:
+        """What safelint said."""
+
+
+class ApiError(Exception):
+    """A GitHub API call failed. ``status`` is the HTTP status, or 0 when there was no response."""
+
+    def __init__(self, status: int, message: str) -> None:
+        """Record *status* alongside *message*."""
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass(frozen=True)
+class Context:
+    """The pull request the comments go on, and how to reach it."""
+
+    api_url: str
+    server_url: str
+    repository: str
+    number: int
+    head_sha: str
+    token: str
+    scope: str
+    max_comments: int = 50
+
+
+@dataclass(frozen=True)
+class Placement:
+    """Where one error's review comment belongs, in the pull request head's coordinates.
+
+    ``path`` is the file's real name in git, which is what the API wants;
+    ``shown`` is the name as safelint printed it, which is what a person reads.
+    ``line`` is ``None`` for a comment on the file rather than a line.
+    """
+
+    key: str
+    path: str
+    shown: str
+    line: int | None
+    title: str
+    message: str
+
+
+@dataclass
+class InlinePlan:
+    """What to do to the review comments, worked out before any of it is done."""
+
+    create: list[Placement] = field(default_factory=list)
+    update: list[tuple[int, str]] = field(default_factory=list)
+    delete: list[int] = field(default_factory=list)
+    kept: int = 0
+    over_cap: int = 0
+
+
+# ── Keys and markers ──────────────────────────────────────────────────────────
+
+
+def scope_of(workflow: str, job: str, path: str) -> str:
+    """Return the short id that keeps one job's comments apart from another's on the same pull request."""
+    return hashlib.sha256(f"{workflow}\0{job}\0{path}".encode("utf-8", "surrogateescape")).hexdigest()[:8]
+
+
+def finding_keys(findings: Sequence[FindingLike]) -> list[str]:
+    """Return a key for each of *findings*, in the same order.
+
+    The identity is the file, the code and the message with every run of digits
+    replaced, so ``Function "load" is 72 lines`` and ``... is 75 lines`` are
+    the same finding. Findings that share an identity are told apart by their
+    order down the file, which is stable while they keep their relative places.
+    Line numbers and the text of the flagged line are never part of the key.
+    """
+    order = sorted(range(len(findings)), key=lambda index: (findings[index].lineno, findings[index].end_lineno or 0, index))
+    seen: dict[tuple[str, str, str], int] = {}
+    keys = [""] * len(findings)
+    for index in order:
+        finding = findings[index]
+        identity = (finding.path, finding.code or finding.rule, re.sub(r"\d+", "N", finding.message))
+        ordinal = seen.get(identity, 0)
+        seen[identity] = ordinal + 1
+        raw = "\0".join((*identity, str(ordinal)))
+        keys[index] = hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    return keys
+
+
+def summary_marker(scope: str) -> str:
+    """Return the hidden first line of this job's summary comment."""
+    return f"<!-- safelint:summary:{scope} -->"
+
+
+def finding_marker(scope: str, key: str) -> str:
+    """Return the hidden first line of the review comment for the finding *key*."""
+    return f"<!-- safelint:finding:{scope}:{key} -->"
+
+
+def own_key(comment: Mapping[str, object], scope: str) -> str | None:
+    """Return the finding key of *comment* when this job wrote it, else ``None``."""
+    user = comment.get("user")
+    login = user.get("login") if isinstance(user, dict) else None
+    if login not in OWN_LOGINS:
+        return None
+    match = re.match(r"<!-- safelint:finding:([0-9a-f]{8}):([0-9a-f]{16}) -->", str(comment.get("body", "")))
+    return match.group(2) if match and match.group(1) == scope else None
+
+
+def is_own_summary(comment: Mapping[str, object], scope: str) -> bool:
+    """Whether *comment* is this job's summary comment."""
+    user = comment.get("user")
+    login = user.get("login") if isinstance(user, dict) else None
+    return login in OWN_LOGINS and str(comment.get("body", "")).startswith(summary_marker(scope))
+
+
+# ── Rendering ─────────────────────────────────────────────────────────────────
+
+
+def code(text: str) -> str:
+    """Return *text* as inert HTML inside ``<code>``: escaped, and on one line.
+
+    Messages and paths come from the pull request. Inside an escaped code
+    element none of it is read as markup, a link or a mention.
+    """
+    return f"<code>{html.escape(' '.join(text.split()), quote=True)}</code>"
+
+
+def blob_link(context: Context, path: str, line: int | None) -> str:
+    """Return the address of *path* (at *line*) in the pull request's head commit."""
+    anchor = f"#L{line}" if line else ""
+    return f"{context.server_url}/{context.repository}/blob/{context.head_sha}/{quote(path, safe='/')}{anchor}"
+
+
+def inline_body(context: Context, placement: Placement, *, moved: bool) -> str:
+    """Return the body of the review comment for *placement*.
+
+    A comment that is no longer where the finding is (its lines moved, or
+    GitHub marked it outdated) says where the finding is now. A comment that is
+    still in place carries no link, so its body stays the same from push to
+    push and is not edited for nothing.
+    """
+    lines = [finding_marker(context.scope, placement.key), f"**safelint** {code(placement.title)}", "", code(placement.message)]
+    if moved:
+        where = f"{placement.shown}:{placement.line}" if placement.line else placement.shown
+        href = html.escape(blob_link(context, placement.path, placement.line), quote=True)
+        lines += ["", f'This finding is now at <a href="{href}">{code(where)}</a>.']
+    return "\n".join(lines)
+
+
+def _is_moved(comment: Mapping[str, object], placement: Placement) -> bool:
+    """Whether *comment* no longer sits where *placement* says the finding is."""
+    if comment.get("path") != placement.path:
+        return True
+    if placement.line is None:
+        return comment.get("subject_type") != "file"
+    return comment.get("line") != placement.line
+
+
+# ── Planning ──────────────────────────────────────────────────────────────────
+
+
+def plan_inline(context: Context, existing: Sequence[Mapping[str, object]], desired: Sequence[Placement]) -> InlinePlan:
+    """Work out which review comments to create, edit and delete.
+
+    A standing finding keeps its comment whatever the cap, so a new error can
+    never push an old comment out. New comments are posted while the total is
+    under ``max_comments``. A second comment with a key already seen (two runs
+    that raced) is deleted.
+    """
+    plan = InlinePlan()
+    wanted = {placement.key: placement for placement in desired}
+    handled: set[str] = set()
+    for comment in existing:
+        key = own_key(comment, context.scope)
+        if key is None:
+            continue
+        comment_id = int(str(comment.get("id", 0)))
+        if key not in wanted or key in handled:
+            plan.delete.append(comment_id)
+            continue
+        handled.add(key)
+        plan.kept += 1
+        body = inline_body(context, wanted[key], moved=_is_moved(comment, wanted[key]))
+        if body != comment.get("body"):
+            plan.update.append((comment_id, body))
+    room = max(context.max_comments - plan.kept, 0)
+    fresh = [placement for placement in desired if placement.key not in handled]
+    plan.create = fresh[:room]
+    plan.over_cap = len(fresh) - len(plan.create)
+    return plan
+
+
+# ── The API ───────────────────────────────────────────────────────────────────
+
+
+class GitHub:
+    """A minimal GitHub REST client. *opener* is ``urllib.request.urlopen`` unless a test replaces it."""
+
+    def __init__(self, context: Context, opener: Callable[..., Any] | None = None) -> None:
+        """Reach the API described by *context* through *opener*."""
+        self.context = context
+        self.opener = opener or urllib.request.urlopen
+
+    def call(self, method: str, path: str, payload: Mapping[str, object] | None = None) -> object:
+        """Send one request and return the decoded JSON reply (``None`` for an empty one)."""
+        data = None if payload is None else json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(f"{self.context.api_url}{path}", data=data, method=method)  # noqa: S310
+        request.add_header("Accept", "application/vnd.github+json")
+        request.add_header("Authorization", f"Bearer {self.context.token}")
+        request.add_header("X-GitHub-Api-Version", "2022-11-28")
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+        try:
+            with self.opener(request, timeout=30) as response:
+                raw = response.read()
+        except HTTPError as err:
+            raise ApiError(err.code, f"{method} {path}: HTTP {err.code} {err.reason}") from err
+        except (URLError, OSError) as err:
+            raise ApiError(0, f"{method} {path}: {err}") from err
+        return json.loads(raw) if raw else None
+
+    def every_page(self, path: str) -> list[dict]:
+        """Return every item of the list at *path*, up to ``MAX_PAGES`` pages."""
+        items: list[dict] = []
+        for page in range(1, MAX_PAGES + 1):
+            batch = self.call("GET", f"{path}?per_page=100&page={page}")
+            if not isinstance(batch, list):
+                break
+            items.extend(item for item in batch if isinstance(item, dict))
+            if len(batch) < 100:
+                break
+        return items
+
+
+# ── Applying ──────────────────────────────────────────────────────────────────
+
+
+def post_summary(github: GitHub, body: str, *, worth_posting: bool) -> None:
+    """Edit this job's summary comment to *body*, or create it when there is something to say."""
+    context = github.context
+    issue = f"/repos/{context.repository}/issues/{context.number}/comments"
+    text = f"{summary_marker(context.scope)}\n{body}"[:BODY_LIMIT]
+    current = next((comment for comment in github.every_page(issue) if is_own_summary(comment, context.scope)), None)
+    if current is None:
+        if worth_posting:
+            github.call("POST", issue, {"body": text})
+        return
+    if current.get("body") != text:
+        github.call("PATCH", f"/repos/{context.repository}/issues/comments/{current.get('id')}", {"body": text})
+
+
+def _create(github: GitHub, placement: Placement) -> None:
+    """Post the review comment for *placement*, on the file when GitHub will not take the line."""
+    context = github.context
+    pulls = f"/repos/{context.repository}/pulls/{context.number}/comments"
+    payload: dict[str, object] = {"commit_id": context.head_sha, "path": placement.path, "body": inline_body(context, placement, moved=False)}
+    if placement.line is None:
+        github.call("POST", pulls, {**payload, "subject_type": "file"})
+        return
+    try:
+        github.call("POST", pulls, {**payload, "line": placement.line, "side": "RIGHT"})
+    except ApiError as err:
+        # 422: the line is not part of the pull request's diff as GitHub
+        # computes it. The file is, so the comment goes there, saying where.
+        if err.status != 422:
+            raise
+        github.call("POST", pulls, {**payload, "body": inline_body(context, placement, moved=True), "subject_type": "file"})
+
+
+def post_inline(github: GitHub, desired: Sequence[Placement]) -> InlinePlan:
+    """Bring the review comments in line with *desired* and return what was planned."""
+    context = github.context
+    existing = github.every_page(f"/repos/{context.repository}/pulls/{context.number}/comments")
+    plan = plan_inline(context, existing, desired)
+    for comment_id in plan.delete:
+        github.call("DELETE", f"/repos/{context.repository}/pulls/comments/{comment_id}")
+    for comment_id, body in plan.update:
+        github.call("PATCH", f"/repos/{context.repository}/pulls/comments/{comment_id}", {"body": body})
+    for placement in plan.create:
+        _create(github, placement)
+    return plan

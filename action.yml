@@ -1,5 +1,5 @@
 name: safelint
-description: Lint the lines a pull request changed with safelint, as annotations and a job summary.
+description: Lint the lines a pull request changed with safelint, as annotations, a job summary and pull request comments that do not churn.
 author: Rahul Shelke
 
 branding:
@@ -47,6 +47,25 @@ inputs:
       the latest stable release is used.
     required: false
     default: ""
+  comments:
+    description: >-
+      `errors` keeps one summary comment on the pull request and one review
+      comment on the line of each error, edited in place as the pull request
+      changes. `none` posts nothing. Commenting needs `pull-requests: write`.
+    required: false
+    default: errors
+  max-comments:
+    description: >-
+      Most review comments to keep on the pull request. An error that already
+      has a comment keeps it; the summary lists every finding regardless.
+    required: false
+    default: "50"
+  github-token:
+    description: >-
+      Token the comments are posted with. Only the comment step sees it: it is
+      removed from the environment before git and safelint run.
+    required: false
+    default: ${{ github.token }}
 
 runs:
   using: composite
@@ -83,8 +102,13 @@ runs:
         INPUT_PATH: ${{ inputs.path }}
         INPUT_LANGUAGES: ${{ inputs.languages }}
         INPUT_SAFELINT_VERSION: ${{ inputs.safelint-version }}
+        INPUT_COMMENTS: ${{ inputs.comments }}
+        INPUT_MAX_COMMENTS: ${{ inputs.max-comments }}
+        SAFELINT_TOKEN: ${{ inputs.github-token }}
+        SAFELINT_PR_NUMBER: ${{ github.event.pull_request.number }}
         SAFELINT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         SAFELINT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        SAFELINT_PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         SAFELINT_ACTION_PATH: ${{ github.action_path }}
       # The script is started from outside the checkout and finds it through
       # GITHUB_WORKSPACE. uv looks for a `.venv` in the working directory and
