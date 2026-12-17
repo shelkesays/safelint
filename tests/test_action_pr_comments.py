@@ -70,6 +70,7 @@ class _FakeApi:
             ("POST", r"/pulls/\d+/comments$", lambda _m, p: self._review(p)),
             ("PATCH", r"/pulls/comments/(\d+)$", lambda m, p: self._edit(self.review, m, p)),
             ("DELETE", r"/pulls/comments/(\d+)$", lambda m, _p: self._drop(m)),
+            ("DELETE", r"/issues/comments/(\d+)$", lambda m, _p: self._drop_issue(m)),
         )
 
     def writes(self) -> list[tuple[str, str, dict | None]]:
@@ -118,6 +119,9 @@ class _FakeApi:
 
     def _drop(self, match: re.Match[str]) -> None:
         self.review = [item for item in self.review if item["id"] != int(match.group(1))]
+
+    def _drop_issue(self, match: re.Match[str]) -> None:
+        self.issue = [item for item in self.issue if item["id"] != int(match.group(1))]
 
 
 def _context(**overrides: object) -> Any:
@@ -342,6 +346,14 @@ def test_summary_is_created_only_when_worth_it_and_then_edited_in_place() -> Non
     assert [call[0] for call in api.writes()] == ["POST", "PATCH"]
 
 
+def test_a_second_summary_left_by_a_race_is_deleted() -> None:
+    api = _FakeApi()
+    marker = pr_comments.summary_marker("0123abcd")
+    api.issue = [_own(f"{marker}\nold", id=1), {"id": 2, "body": f"{marker}\nnot ours", "user": {"login": "someone"}}, _own(f"{marker}\nrace", id=3)]
+    pr_comments.post_summary(pr_comments.GitHub(_context(), api), "now", worth_posting=True)
+    assert [(comment["id"], comment["body"]) for comment in api.issue] == [(1, f"{marker}\nnow"), (2, f"{marker}\nnot ours")]
+
+
 def test_a_line_github_will_not_take_gets_a_file_comment_that_says_where() -> None:
     api = _FakeApi()
     api.diff_lines = {1}
@@ -450,6 +462,18 @@ def test_layout_carries_a_line_across_a_base_that_changed_the_same_file(project:
     assert layout.to_head("old.py", 1) is None
     assert _layout(project, "").to_head("old.py", 80) == 80
     assert _layout(project, _git(project.root, "rev-parse", "HEAD")).to_head("old.py", 80) == 80
+
+
+def test_summary_comment_shows_the_head_line_it_links_to(project: _Project) -> None:
+    _git(project.root, "checkout", "-q", "-b", "moved-base", project.base)
+    _write(project.root, "old.py", "# one\n# two\n" + (project.root / "old.py").read_text(encoding="utf-8"))
+    _commit(project.root, "base moves on")
+    _git(project.root, "merge", "-q", "--no-ff", "feature", "-m", "merge again")
+    report = action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=80, end_lineno=81)])
+    body = action.summary_comment(report, _layout(project, project.head), _context())
+    assert '<a href="https://example.test/o/r/blob/abc123/old.py#L78"><code>old.py:78</code></a>' in body
+    # The job summary, which has no links, keeps the line of the commit the job ran on.
+    assert "<code>old.py:80</code>" in action.summary_html(report)
 
 
 def test_layout_without_the_head_commit_places_nothing_on_a_line(project: _Project) -> None:

@@ -321,7 +321,11 @@ def post_summary(github: GitHub, body: str, *, worth_posting: bool) -> None:
     context = github.context
     issue = f"/repos/{context.repository}/issues/{context.number}/comments"
     text = f"{summary_marker(context.scope)}\n{body}"[:BODY_LIMIT]
-    current = next((comment for comment in github.every_page(issue) if is_own_summary(comment, context.scope)), None)
+    own = [comment for comment in github.every_page(issue) if is_own_summary(comment, context.scope)]
+    # A second copy is left by two runs that raced; only the first is kept.
+    for extra in own[1:]:
+        github.call("DELETE", f"/repos/{context.repository}/issues/comments/{extra.get('id')}")
+    current = own[0] if own else None
     if current is None:
         if worth_posting:
             github.call("POST", issue, {"body": text})

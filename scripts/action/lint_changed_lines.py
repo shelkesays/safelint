@@ -680,14 +680,20 @@ def _code(text: str) -> str:
     return f"<code>{html.escape(' '.join(text.split()), quote=True)}</code>"
 
 
-def _location(finding: Finding, link: Callable[[Finding], str | None] | None) -> str:
-    """Return the location cell for *finding*, as a link to the line when *link* gives one."""
-    where = _code(f"{finding.path}:{finding.lineno}" if finding.lineno >= 1 else finding.path)
-    href = link(finding) if link else None
-    return f'<a href="{html.escape(href, quote=True)}">{where}</a>' if href else where
+def _location(finding: Finding, link: Callable[[Finding], tuple[str, int | None] | None] | None) -> str:
+    """Return the location cell for *finding*, as a link to the line when *link* gives one.
+
+    *link* returns the address and the line it points at. A linked cell shows
+    that line, so the number a reader sees is the one the link opens, even when
+    it differs from the line in the merge commit the job ran on.
+    """
+    target = link(finding) if link else None
+    line = finding.lineno if target is None else target[1]
+    where = _code(f"{finding.path}:{line}" if line and line >= 1 else finding.path)
+    return f'<a href="{html.escape(target[0], quote=True)}">{where}</a>' if target else where
 
 
-def summary_html(report: Report, link: Callable[[Finding], str | None] | None = None, row_cap: int = 200) -> str:
+def summary_html(report: Report, link: Callable[[Finding], tuple[str, int | None] | None] | None = None, row_cap: int = 200) -> str:
     """Return the summary of *report* as an HTML fragment with no blank lines inside a block.
 
     The job summary and the pull request's summary comment share it; the
@@ -880,12 +886,12 @@ def summary_comment(report: Report, layout: Layout, context: pr_comments.Context
     The rows are cut down until the body fits GitHub's limit on a comment.
     """
 
-    def link(finding: Finding) -> str | None:
+    def link(finding: Finding) -> tuple[str, int | None] | None:
         path = layout.names.get(finding.path)
         if path is None or not _utf8(path):
             return None
         line = layout.to_head(path, finding.lineno) if finding.lineno >= 1 else None
-        return pr_comments.blob_link(context, path, line)
+        return pr_comments.blob_link(context, path, line), line
 
     body = ""
     for row_cap in (200, 50, 10, 0):
