@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   safelint:
@@ -21,7 +22,7 @@ jobs:
           fail-on: error
 ```
 
-That is the whole setup. A default one-commit checkout is enough: the action fetches the single base commit it needs by itself.
+That is the whole setup. `pull-requests: write` is only for the comments; leave it out and the action annotates and summarises without posting anything. A default one-commit checkout is enough: the action fetches the single base commit it needs by itself.
 
 ## What it reports
 
@@ -36,12 +37,12 @@ The action runs SafeLint over the files the pull request touches and keeps a fin
 
 The same code in a repository that has never been clean therefore produces no noise on an unrelated pull request, while a pull request cannot add a new finding unnoticed.
 
-Results go to two places:
+Results go to four places:
 
 - **Workflow annotations** on the lines, visible in the *Files changed* tab and on the run page.
 - **The job summary**, a table of every reported finding with its location, rule, severity and message.
-
-No comment of any kind is posted on the pull request, so the action needs no write permission: `contents: read` is enough.
+- **One summary comment** on the pull request with the same table, each location linked to its line. See [Comments on the pull request](#comments-on-the-pull-request).
+- **A review comment on the line of each error.** Warnings stay in the summary, so the pull request is not flooded.
 
 GitHub displays at most 10 error and 10 warning annotations per step. The job summary is not limited that way and always lists every finding (up to 200 rows).
 
@@ -52,6 +53,26 @@ A file SafeLint reached but could not parse or read has had **no rule run agains
 With a `safelint-version` older than 2.19.0, the same warning covers a changed file whose name has a control character, a double quote or a backslash in it. Git quotes such a name when it lists changes, those releases cannot find the file from the quoted form, and so nothing lints it. Names outside ASCII (`naïve.py`) are linted on every version: the action turns that part of git's quoting off for the run. From 2.19.0 on SafeLint reads the names exactly and no file is lost this way.
 
 A skipped file does not fail the job on its own account.
+
+## Comments on the pull request
+
+With the default `comments: errors` the action keeps two kinds of comment, and keeps them **up to date rather than reposting them**:
+
+- **The summary comment** is created the first time a run has something to report, and edited in place on every run after that, including the one where everything is fixed. A pull request that is clean from the start gets no comment at all.
+- **A review comment per error**, on the line. The first new line inside the finding's span is used, since GitHub only takes a comment on a line of the diff: a function that grew past the length limit is reported at its `def`, which the pull request may not have touched. A finding with no line in the diff (`test_coupling`, say) is commented on the file.
+
+Each review comment carries a hidden key made from the file, the rule, and the message with its numbers taken out (`Function "load" is N lines`), plus its place among the findings that share all three. It does not include the line number or the text of the line. So when a push moves the finding, edits the line it is on, or changes the count in its message, the action **edits the existing comment** instead of deleting it and posting a new one. Editing notifies nobody. A comment whose finding moved, or that GitHub marked outdated, says where the finding is now and links to it. Once the finding is fixed its comment is deleted.
+
+A few rules keep this safe on a busy pull request:
+
+- The action only ever edits or deletes a comment written by its own login (`github-actions[bot]`) that **starts** with its marker for this job. Somebody quoting a marker in their own comment, or the comments of a second safelint job on the same pull request, are left alone. Jobs are told apart by workflow name, job id and `path`.
+- At most `max-comments` review comments are kept (50 by default). An error that already has a comment keeps it whatever the cap, so a new error never pushes an old comment out; errors over the cap are listed in the summary and counted in the log.
+- **A pull request from a fork, or a run Dependabot triggered**, gets a read-only token from GitHub. The action does not try to comment there; it annotates and summarises as usual and says why in a notice.
+- If the token cannot write (no `pull-requests: write`), the action says so in a notice and carries on. Commenting never changes the job's result: only the findings do.
+
+The token is `github-token`, which defaults to the job's own `GITHUB_TOKEN`. It is taken out of the environment before git or SafeLint run, so neither of them, nor the installer that fetches SafeLint, ever sees it.
+
+Review comments name lines of the pull request's head commit, while the job runs on GitHub's merge commit. When the base branch changed a file the pull request also changed, the lines of that file differ between the two, so the action fetches the head commit (at depth 1 in a shallow checkout) and carries each line across. A line it cannot carry across gets a comment on the file instead.
 
 ## Inputs
 
@@ -65,6 +86,9 @@ Every input is optional.
 | `config` | discovered | Path to a configuration file, or to the directory holding one, relative to the repository root. Left empty, SafeLint finds `safelint.toml` or `[tool.safelint]` in `pyproject.toml` from the repository root as it does on the command line. |
 | `languages` | `all` | Comma-separated grammar extras to install, such as `python,typescript`. Narrowing it makes the install smaller, and nothing else: a changed file whose grammar was left out is not linted, and if that is true of every changed source file the job fails with SafeLint's own "no files linted" error instead of passing. |
 | `safelint-version` | latest stable | Exact SafeLint version to install from PyPI, such as `2.19.0`. Pin it when the job has to be reproducible. Left empty, each run asks PyPI for the latest release, including on a runner that keeps uv's cache between jobs. |
+| `comments` | `errors` | `errors` keeps the summary comment and a review comment per error, as described in [Comments on the pull request](#comments-on-the-pull-request). `none` posts nothing and leaves any earlier comments as they are. |
+| `max-comments` | `50` | Most review comments to keep, from 0 to 1000. An error that already has a comment keeps it whatever this says. |
+| `github-token` | the job's `GITHUB_TOKEN` | Token the comments are posted with. It needs `pull-requests: write`. |
 
 The job fails (exit status 1) only when a *reported* finding meets `fail-on`. Findings on lines the pull request did not touch never fail it.
 
@@ -118,7 +142,7 @@ To pin the action itself, use a full commit sha in place of `v2`, as you would f
 - The action's own script is started from the runner's temporary directory, not from the checkout, so a `.venv` committed in the pull request cannot become the interpreter that runs it.
 - It installs [uv](https://docs.astral.sh/uv/) if the job does not already have it, and uses uv to run SafeLint in an isolated environment. A uv that an earlier step set up is left as it is.
 - While SafeLint runs, `HEAD` is soft-reset to the merge base so the change is visible as uncommitted work (that is what SafeLint's git-modified mode and `test_coupling` read). No file in the working tree is touched, and `HEAD` is put back afterwards, including when the run fails.
-- A shallow checkout stays shallow: the one base commit is fetched at depth 1.
+- A shallow checkout stays shallow: the one base commit is fetched at depth 1, and so is the pull request's head commit when there are review comments to place.
 
 ## What it does not protect against
 
