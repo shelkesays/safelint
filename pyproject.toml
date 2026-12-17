@@ -243,7 +243,10 @@ partial_branches = [
 # ---------------------------------------------------------------------------
 [tool.ty.environment]
 python-version = "3.11"
-root = ["src"]
+# ``scripts/action`` is the GitHub Action, whose entry point imports its
+# sibling module by name (Python puts the script's directory on the path).
+# ``.`` lets one test module import the helpers of another (``tests.*``).
+root = ["src", "scripts/action", "."]
 
 [tool.ty.src]
 # ``tests/fixtures/**`` is deliberately non-compliant source: the files exist

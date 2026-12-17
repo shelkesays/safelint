@@ -16,8 +16,9 @@ The sequence:
    line the change added or modified.
 4. Report them as workflow annotations and in the job summary, and exit
    non-zero when a kept finding meets the ``fail-on`` threshold.
-
-No comment of any kind is posted in this phase.
+5. On a pull request, keep one summary comment and one review comment per
+   error up to date (``pr_comments``, phase 2). Commenting is best effort: it
+   never changes the exit status.
 """
 
 from __future__ import annotations
@@ -32,6 +33,10 @@ import shutil
 import subprocess
 import sys
 from typing import TYPE_CHECKING, ClassVar
+
+# A sibling module, found because Python puts this script's own directory first
+# on the import path. That directory is the action's checkout, not the caller's.
+import pr_comments
 
 
 if TYPE_CHECKING:
@@ -90,6 +95,8 @@ class Inputs:
     pr_head_sha: str
     path: str = ""
     workspace: str = ""
+    comments: str = pr_comments.Mode.ERRORS
+    max_comments: int = 50
 
 
 @dataclass(frozen=True)
@@ -174,6 +181,19 @@ def _requirement(languages: str, version: str) -> str:
     return f"{requirement}=={version}"
 
 
+def _comment_inputs(env: Mapping[str, str]) -> tuple[str, int]:
+    """Return the validated ``comments`` and ``max-comments`` inputs."""
+    comments = env.get("INPUT_COMMENTS", "").strip().lower() or pr_comments.Mode.ERRORS
+    if comments not in pr_comments.Mode.ALL:
+        msg = f"comments: {comments!r} is not one of errors, none"
+        raise ActionError(msg)
+    raw = env.get("INPUT_MAX_COMMENTS", "").strip() or "50"
+    if not raw.isdigit() or not 0 <= int(raw) <= 1000:
+        msg = f"max-comments: {raw!r} is not a whole number from 0 to 1000"
+        raise ActionError(msg)
+    return comments, int(raw)
+
+
 def read_inputs(env: Mapping[str, str]) -> Inputs:
     """Read and validate the action's inputs from *env*."""
     fail_on = env.get("INPUT_FAIL_ON", "").strip().lower()
@@ -184,6 +204,7 @@ def read_inputs(env: Mapping[str, str]) -> Inputs:
     if base.startswith("-"):
         msg = f"base: {base!r} is not a branch, tag or commit"
         raise ActionError(msg)
+    comments, max_comments = _comment_inputs(env)
     return Inputs(
         fail_on=fail_on,
         base=base,
@@ -193,6 +214,8 @@ def read_inputs(env: Mapping[str, str]) -> Inputs:
         pr_head_sha=env.get("SAFELINT_PR_HEAD_SHA", "").strip(),
         path=env.get("INPUT_PATH", "").strip(),
         workspace=env.get("GITHUB_WORKSPACE", "").strip(),
+        comments=comments,
+        max_comments=max_comments,
     )
 
 
@@ -657,20 +680,29 @@ def _code(text: str) -> str:
     return f"<code>{html.escape(' '.join(text.split()), quote=True)}</code>"
 
 
-def summary_html(report: Report) -> str:
-    """Return the job summary for *report* as an HTML fragment with no blank lines inside a block."""
-    row_cap = 200
+def _location(finding: Finding, link: Callable[[Finding], str | None] | None) -> str:
+    """Return the location cell for *finding*, as a link to the line when *link* gives one."""
+    where = _code(f"{finding.path}:{finding.lineno}" if finding.lineno >= 1 else finding.path)
+    href = link(finding) if link else None
+    return f'<a href="{html.escape(href, quote=True)}">{where}</a>' if href else where
+
+
+def summary_html(report: Report, link: Callable[[Finding], str | None] | None = None, row_cap: int = 200) -> str:
+    """Return the summary of *report* as an HTML fragment with no blank lines inside a block.
+
+    The job summary and the pull request's summary comment share it; the
+    comment passes *link* so that each location opens the line it names.
+    """
     lines = ["<h2>safelint</h2>", f"<p>{html.escape(headline(report))}</p>"]
-    if report.findings:
+    if report.findings[:row_cap]:
         lines.append("<table><tr><th>Location</th><th>Rule</th><th>Severity</th><th>Message</th></tr>")
         for finding in report.findings[:row_cap]:
-            where = f"{finding.path}:{finding.lineno}" if finding.lineno >= 1 else finding.path
             rule = f"{finding.code} {finding.rule}".strip()
-            lines.append(f"<tr><td>{_code(where)}</td><td>{_code(rule)}</td><td>{finding.severity}</td><td>{_code(finding.message)}</td></tr>")
+            lines.append(f"<tr><td>{_location(finding, link)}</td><td>{_code(rule)}</td><td>{finding.severity}</td><td>{_code(finding.message)}</td></tr>")
         lines.append("</table>")
-        if len(report.findings) > row_cap:
-            lines.append(f"<p>{len(report.findings) - row_cap} more finding(s) are not listed here.</p>")
-    if report.skipped_paths:
+    if len(report.findings) > row_cap:
+        lines.append(f"<p>{len(report.findings) - row_cap} more finding(s) are not listed here.</p>")
+    if report.skipped_paths[:row_cap]:
         lines.append("<p>Not analysed, so not covered by this check:</p>")
         lines.append("<ul>" + "".join(f"<li>{_code(path)}</li>" for path in report.skipped_paths[:row_cap]) + "</ul>")
     return "\n".join(lines) + "\n"
@@ -690,11 +722,201 @@ def emit(report: Report, summary_file: str) -> None:
             handle.write(summary_html(report))
 
 
+# ── Commenting on the pull request ────────────────────────────────────────────
+
+
+@dataclass
+class Layout:
+    """What commenting needs from the run: the repository, the changed files and their changed lines.
+
+    ``names`` maps a file's name as safelint printed it to its name in git, and
+    ``lookup`` returns the lines the change added to a file by its printed name.
+    """
+
+    repo: Repo
+    names: Mapping[str, str]
+    lookup: Callable[[str], list[tuple[int, int]]]
+    head_sha: str = ""
+    hunks: dict[str, list[tuple[int, int, int]]] = field(default_factory=dict)
+    head_present: bool | None = None
+    checkout: str | None = None
+
+    def to_head(self, path: str, line: int) -> int | None:
+        """Return where *line* of *path* in the checkout is in the pull request's head, or ``None``.
+
+        The checkout is usually GitHub's merge commit, and a review comment has
+        to name a line of the head commit instead. They differ when the base
+        branch changed the same file, so the line is carried across the diff
+        between the two. A line inside a hunk of that diff has no counterpart.
+        """
+        if self.checkout is None:
+            self.checkout = commit_sha(self.repo, "HEAD") or ""
+        if not self.head_sha or self.head_sha == self.checkout:
+            return line
+        if self.head_present is None:
+            self.head_present = ensure_commit(self.repo, self.head_sha)
+        if not self.head_present:
+            return None
+        if path not in self.hunks:
+            self.hunks[path] = diff_hunks(self.repo, "HEAD", self.head_sha, path)
+        return translate_line(line, self.hunks[path])
+
+
+def ensure_commit(repo: Repo, sha: str) -> bool:
+    """Whether *sha* is in the checkout, fetching it (shallowly, in a shallow clone) when it is not."""
+    if commit_sha(repo, sha):
+        return True
+    shallow = git_text(repo, ["rev-parse", "--is-shallow-repository"]).strip() == "true"
+    depth = ["--depth=1"] if shallow else []
+    git(repo, ["fetch", "--quiet", "--no-tags", *depth, "origin", sha])
+    return commit_sha(repo, sha) is not None
+
+
+def diff_hunks(repo: Repo, old: str, new: str, path: str) -> list[tuple[int, int, int]]:
+    """Return the hunks of *path* between *old* and *new* as ``(old start, old length, new length)``."""
+    flags = ["--unified=0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--text"]
+    patch = git_text(repo, ["--literal-pathspecs", "diff", *flags, old, new, "--", path])
+    hunks = []
+    for match in re.finditer(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@", patch, flags=re.MULTILINE):
+        old_length = 1 if match.group(2) is None else int(match.group(2))
+        new_length = 1 if match.group(3) is None else int(match.group(3))
+        hunks.append((int(match.group(1)), old_length, new_length))
+    return hunks
+
+
+def translate_line(line: int, hunks: Sequence[tuple[int, int, int]]) -> int | None:
+    """Return where *line* of the old side of *hunks* is on the new side, or ``None`` when a hunk replaced it.
+
+    A hunk with no old lines is an insertion after its start line, so it moves
+    the lines below that one and none at or above it.
+    """
+    offset = 0
+    for old_start, old_length, new_length in hunks:
+        start = old_start if old_length else old_start + 1
+        if line < start:
+            break
+        if line < start + old_length:
+            return None
+        offset += new_length - old_length
+    return line + offset
+
+
+def anchor_line(finding: Finding, ranges: Sequence[tuple[int, int]]) -> int | None:
+    """Return the first line of *finding*'s span that the change added: the one a review comment can sit on.
+
+    GitHub only takes a comment on a line of the pull request's diff. A function
+    that grew past the length limit is reported at its ``def``, which the change
+    may not have touched, so the comment goes on the first new line inside it.
+    """
+    if finding.lineno < 1:
+        return None
+    last = finding.lineno if finding.end_lineno is None else finding.end_lineno
+    starts = [max(start, finding.lineno) for start, end in ranges if start <= last and finding.lineno <= end]
+    return min(starts) if starts else None
+
+
+def placements(report: Report, layout: Layout) -> list[pr_comments.Placement]:
+    """Return where each error's review comment belongs.
+
+    A file whose name cannot be sent to the API (it is not UTF-8) gets no
+    review comment; it is still in the summary.
+    """
+    errors = [finding for finding in report.findings if finding.severity == Severity.ERROR]
+    found = []
+    for finding, key in zip(errors, pr_comments.finding_keys(errors), strict=True):
+        path = layout.names.get(finding.path)
+        if path is None or not _utf8(path):
+            continue
+        line = anchor_line(finding, layout.lookup(finding.path))
+        head_line = None if line is None else layout.to_head(path, line)
+        found.append(pr_comments.Placement(key, path, finding.path, head_line, f"{finding.code} {finding.rule}".strip(), finding.message))
+    return found
+
+
+def _utf8(text: str) -> bool:
+    """Whether *text* encodes as UTF-8, which a lone surrogate (a byte of a non-UTF-8 name) does not."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def comment_context(inputs: Inputs, env: Mapping[str, str], token: str) -> tuple[pr_comments.Context | None, str]:
+    """Return where to comment, or ``None`` and the reason there is nothing to comment on.
+
+    An empty reason means there is nothing worth telling anyone: commenting was
+    switched off, or the run is not for a pull request. A pull request from a
+    fork, or one Dependabot triggered, runs with a token that cannot write, so
+    the action does not try.
+    """
+    number = env.get("SAFELINT_PR_NUMBER", "").strip()
+    if inputs.comments == pr_comments.Mode.NONE or not number.isdigit():
+        return None, ""
+    repository = env.get("GITHUB_REPOSITORY", "")
+    if env.get("SAFELINT_PR_HEAD_REPO", repository) != repository:
+        return None, "Not commenting: a pull request from a fork runs with a read-only token. The annotations and the job summary have every finding."
+    if env.get("GITHUB_ACTOR", "") == "dependabot[bot]":
+        return None, "Not commenting: a run Dependabot triggered has a read-only token. The annotations and the job summary have every finding."
+    if not token:
+        return None, "Not commenting: no `github-token` was given."
+    scope = pr_comments.scope_of(env.get("GITHUB_WORKFLOW", ""), env.get("GITHUB_JOB", ""), inputs.path)
+    context = pr_comments.Context(
+        api_url=env.get("GITHUB_API_URL", "https://api.github.com").rstrip("/"),
+        server_url=env.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/"),
+        repository=repository,
+        number=int(number),
+        head_sha=inputs.pr_head_sha,
+        token=token,
+        scope=scope,
+        max_comments=inputs.max_comments,
+    )
+    return context, ""
+
+
+def summary_comment(report: Report, layout: Layout, context: pr_comments.Context) -> str:
+    """Return the summary comment's body, each location linked to its line in the head commit.
+
+    The rows are cut down until the body fits GitHub's limit on a comment.
+    """
+
+    def link(finding: Finding) -> str | None:
+        path = layout.names.get(finding.path)
+        if path is None or not _utf8(path):
+            return None
+        line = layout.to_head(path, finding.lineno) if finding.lineno >= 1 else None
+        return pr_comments.blob_link(context, path, line)
+
+    body = ""
+    for row_cap in (200, 50, 10, 0):
+        body = summary_html(report, link, row_cap)
+        if len(body) < pr_comments.BODY_LIMIT:
+            break
+    return body
+
+
+def post_comments(report: Report, layout: Layout, context: pr_comments.Context) -> None:
+    """Bring the pull request's comments up to date, reporting a failure without failing the job."""
+    github = pr_comments.GitHub(context)
+    try:
+        pr_comments.post_summary(github, summary_comment(report, layout, context), worth_posting=bool(report.findings or report.skipped_count))
+        plan = pr_comments.post_inline(github, placements(report, layout))
+    except pr_comments.ApiError as err:
+        if err.status == 403:
+            print("::notice title=safelint comments::Not commenting: the token cannot write to the pull request. Grant `pull-requests: write` to the job, or set `comments: none`.")
+        else:
+            print(f"::warning title=safelint comments::The pull request comments could not be updated: {escape_data(str(err))}")
+        return
+    print(f"safelint: review comments: {len(plan.create)} posted, {len(plan.update)} edited, {len(plan.delete)} removed.")
+    if plan.over_cap:
+        print(f"safelint: {plan.over_cap} error(s) have no review comment because of `max-comments`; the summary lists them.")
+
+
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 
-def lint_changed_lines(inputs: Inputs) -> Report:
-    """Run the whole sequence for *inputs* and return the report."""
+def lint_changed_lines(inputs: Inputs) -> tuple[Report, Layout]:
+    """Run the whole sequence for *inputs* and return the report, with what commenting on it needs."""
     # The step runs outside the checkout, so the workspace arrives as an input.
     # Run by hand without one, the current directory stands in for it.
     repo = open_repo(Path.cwd().joinpath(inputs.workspace, inputs.path).resolve())
@@ -715,17 +937,29 @@ def lint_changed_lines(inputs: Inputs) -> Report:
     hidden = hidden_names(names, str(document.get("version", "")))
     report.skipped_paths.extend(hidden)
     report.skipped_count += len(hidden)
-    return report
+    return report, Layout(repo, names, lookup, inputs.pr_head_sha)
 
 
 def main() -> int:
     """Run the action and return its exit status."""
+    # Taken out of the environment before anything else runs, so that neither
+    # git nor safelint (nor the installer that fetches it) is handed the token.
+    token = os.environ.pop("SAFELINT_TOKEN", "")
     try:
-        report = lint_changed_lines(read_inputs(os.environ))
+        inputs = read_inputs(os.environ)
+        report, layout = lint_changed_lines(inputs)
     except ActionError as err:
         print(f"::error title=safelint action::{escape_data(str(err))}")
         return ExitCode.FAILED
     emit(report, os.environ.get("GITHUB_STEP_SUMMARY", ""))
+    context, reason = comment_context(inputs, os.environ, token)
+    if context is not None:
+        try:
+            post_comments(report, layout, context)
+        except ActionError as err:
+            print(f"::warning title=safelint comments::The pull request comments could not be updated: {escape_data(str(err))}")
+    elif reason:
+        print(f"::notice title=safelint comments::{escape_data(reason)}")
     return ExitCode.BLOCKING if report.blocking else ExitCode.CLEAN
 
 

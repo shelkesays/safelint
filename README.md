@@ -262,6 +262,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   safelint:
@@ -273,9 +274,9 @@ jobs:
           fail-on: error
 ```
 
-Findings that overlap a line the pull request added or modified are reported as annotations on those lines and in the job summary; findings the pull request did not cause are counted but not reported, so the action is usable on a codebase that is not clean yet. A file SafeLint could not parse is reported as a warning rather than passed over. No comment is posted, so `contents: read` is all the permission it needs.
+Findings that overlap a line the pull request added or modified are reported as annotations on those lines, in the job summary and in one summary comment on the pull request, and each error gets a review comment on its line; findings the pull request did not cause are counted but not reported, so the action is usable on a codebase that is not clean yet. The comments are edited in place as the pull request changes rather than deleted and posted again, so a push notifies nobody, and a comment goes away once its finding is fixed. A file SafeLint could not parse is reported as a warning rather than passed over. Without `pull-requests: write` (or with `comments: none`) the action still annotates and summarises, and posts nothing.
 
-Inputs (`fail-on`, `base`, `config`, `languages`, `safelint-version`) and the details are in the [GitHub Action guide](https://shelkesays.github.io/safelint/github-action/).
+Inputs (`fail-on`, `base`, `config`, `languages`, `safelint-version`, `comments`, `max-comments`, `github-token`) and the details are in the [GitHub Action guide](https://shelkesays.github.io/safelint/github-action/).
 
 ---
 
