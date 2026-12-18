@@ -505,7 +505,13 @@ def test_a_former_comment_that_cannot_be_deleted_is_counted_not_raised(status: i
     github = pr_comments.GitHub(_context(login=_APP, former=frozenset({_BOT})), api)
     assert pr_comments.post_summary(github, "now", worth_posting=True) == stuck
     assert pr_comments.post_inline(github, [_placement()]).stuck == stuck
-    assert [comment["user"]["login"] for comment in api.issue + api.review] == [_BOT, _APP, _BOT, _APP]
+    # Whatever the deletion said, the app's own comments are still posted. The
+    # fake refuses every DELETE, so the former ones stay in it even for a 404,
+    # where on GitHub they would already be gone; only the count is about them.
+    assert [comment["body"].split("\n", 1)[0] for comment in api.issue + api.review if comment["user"]["login"] == _APP] == [
+        marker,
+        pr_comments.finding_marker("0123abcd", "a" * 16),
+    ]
 
 
 def _layout(project: _Project, head: str) -> Any:
