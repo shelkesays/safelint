@@ -19,6 +19,12 @@ A comment is only ever edited or deleted when it was written by the action's
 own login *and* starts with the action's marker for this job, so a marker
 quoted in somebody else's comment, or the comments of another safelint job on
 the same pull request, are never touched.
+
+The login is ``github-actions[bot]`` with the default token, or
+``<slug>[bot]`` when an organisation's own app posts (#231). Moving to an app
+leaves the earlier comments under the old login, which the app cannot edit as
+its own. They are recognised by the same marker and deleted, and the app posts
+its own in their place, once.
 """
 
 from __future__ import annotations
@@ -46,9 +52,8 @@ class Mode:
     ALL = (ERRORS, NONE)
 
 
-# The logins whose comments the action may edit or delete: the one the default
-# ``GITHUB_TOKEN`` posts as. #231 adds an organisation's own app.
-OWN_LOGINS = frozenset({"github-actions[bot]"})
+# The login the default ``GITHUB_TOKEN`` posts as.
+DEFAULT_LOGIN = "github-actions[bot]"
 
 # GitHub refuses a comment body over 65536 characters; this leaves room for the marker.
 BODY_LIMIT = 60000
@@ -107,6 +112,10 @@ class Context:
     token: str
     scope: str
     max_comments: int = 50
+    # Who the token posts as, and the logins whose comments this job left
+    # earlier and now only deletes (the default token's, once an app posts).
+    login: str = DEFAULT_LOGIN
+    former: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -133,8 +142,11 @@ class InlinePlan:
     create: list[Placement] = field(default_factory=list)
     update: list[tuple[int, str]] = field(default_factory=list)
     delete: list[int] = field(default_factory=list)
+    retire: list[int] = field(default_factory=list)
     kept: int = 0
     over_cap: int = 0
+    # Comments under a former login that could not be deleted.
+    stuck: int = 0
 
 
 # ── Keys and markers ──────────────────────────────────────────────────────────
@@ -177,21 +189,24 @@ def finding_marker(scope: str, key: str) -> str:
     return f"<!-- safelint:finding:{scope}:{key} -->"
 
 
-def own_key(comment: Mapping[str, object], scope: str) -> str | None:
-    """Return the finding key of *comment* when this job wrote it, else ``None``."""
+def author(comment: Mapping[str, object]) -> str | None:
+    """Return the login that wrote *comment*."""
     user = comment.get("user")
     login = user.get("login") if isinstance(user, dict) else None
-    if login not in OWN_LOGINS:
+    return login if isinstance(login, str) else None
+
+
+def own_key(comment: Mapping[str, object], scope: str, logins: frozenset[str] = frozenset({DEFAULT_LOGIN})) -> str | None:
+    """Return the finding key of *comment* when this job wrote it as one of *logins*, else ``None``."""
+    if author(comment) not in logins:
         return None
     match = re.match(r"<!-- safelint:finding:([0-9a-f]{8}):([0-9a-f]{16}) -->", str(comment.get("body", "")))
     return match.group(2) if match and match.group(1) == scope else None
 
 
-def is_own_summary(comment: Mapping[str, object], scope: str) -> bool:
-    """Whether *comment* is this job's summary comment."""
-    user = comment.get("user")
-    login = user.get("login") if isinstance(user, dict) else None
-    return login in OWN_LOGINS and str(comment.get("body", "")).startswith(summary_marker(scope))
+def is_own_summary(comment: Mapping[str, object], scope: str, logins: frozenset[str] = frozenset({DEFAULT_LOGIN})) -> bool:
+    """Whether *comment* is this job's summary comment, written as one of *logins*."""
+    return author(comment) in logins and str(comment.get("body", "")).startswith(summary_marker(scope))
 
 
 # ── Rendering ─────────────────────────────────────────────────────────────────
@@ -246,13 +261,17 @@ def plan_inline(context: Context, existing: Sequence[Mapping[str, object]], desi
     A standing finding keeps its comment whatever the cap, so a new error can
     never push an old comment out. New comments are posted while the total is
     under ``max_comments``. A second comment with a key already seen (two runs
-    that raced) is deleted.
+    that raced) is deleted. A comment this job left under a former login is
+    retired, and its finding, if it stands, gets a new comment.
     """
     plan = InlinePlan()
     wanted = {placement.key: placement for placement in desired}
     handled: set[str] = set()
+    current = frozenset({context.login})
+    former = context.former - current
+    plan.retire = [int(str(comment.get("id", 0))) for comment in existing if own_key(comment, context.scope, former) is not None]
     for comment in existing:
-        key = own_key(comment, context.scope)
+        key = own_key(comment, context.scope, current)
         if key is None:
             continue
         comment_id = int(str(comment.get("id", 0)))
@@ -316,12 +335,33 @@ class GitHub:
 # ── Applying ──────────────────────────────────────────────────────────────────
 
 
-def post_summary(github: GitHub, body: str, *, worth_posting: bool) -> None:
-    """Edit this job's summary comment to *body*, or create it when there is something to say."""
+def retire(github: GitHub, path: str) -> bool:
+    """Delete the comment at *path*, left under a former login, and say whether it is gone.
+
+    Deleting another account's comment needs more than posting does, so a
+    refusal is counted rather than raised: it must not stop this job's own
+    comments being brought up to date.
+    """
+    try:
+        github.call("DELETE", path)
+    except ApiError as err:
+        return err.status == 404
+    return True
+
+
+def post_summary(github: GitHub, body: str, *, worth_posting: bool) -> int:
+    """Edit this job's summary comment to *body*, or create it when there is something to say.
+
+    Returns how many summaries under a former login could not be deleted.
+    """
     context = github.context
     issue = f"/repos/{context.repository}/issues/{context.number}/comments"
     text = f"{summary_marker(context.scope)}\n{body}"[:BODY_LIMIT]
-    own = [comment for comment in github.every_page(issue) if is_own_summary(comment, context.scope)]
+    comments = github.every_page(issue)
+    current_login = frozenset({context.login})
+    own = [comment for comment in comments if is_own_summary(comment, context.scope, current_login)]
+    former = [comment for comment in comments if is_own_summary(comment, context.scope, context.former - current_login)]
+    stuck = sum(not retire(github, f"/repos/{context.repository}/issues/comments/{old.get('id')}") for old in former)
     # A second copy is left by two runs that raced; only the first is kept.
     for extra in own[1:]:
         github.call("DELETE", f"/repos/{context.repository}/issues/comments/{extra.get('id')}")
@@ -329,9 +369,10 @@ def post_summary(github: GitHub, body: str, *, worth_posting: bool) -> None:
     if current is None:
         if worth_posting:
             github.call("POST", issue, {"body": text})
-        return
+        return stuck
     if current.get("body") != text:
         github.call("PATCH", f"/repos/{context.repository}/issues/comments/{current.get('id')}", {"body": text})
+    return stuck
 
 
 def _create(github: GitHub, placement: Placement) -> None:
@@ -357,6 +398,7 @@ def post_inline(github: GitHub, desired: Sequence[Placement]) -> InlinePlan:
     context = github.context
     existing = github.every_page(f"/repos/{context.repository}/pulls/{context.number}/comments")
     plan = plan_inline(context, existing, desired)
+    plan.stuck = sum(not retire(github, f"/repos/{context.repository}/pulls/comments/{comment_id}") for comment_id in plan.retire)
     for comment_id in plan.delete:
         github.call("DELETE", f"/repos/{context.repository}/pulls/comments/{comment_id}")
     for comment_id, body in plan.update:

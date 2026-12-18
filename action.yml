@@ -63,9 +63,28 @@ inputs:
   github-token:
     description: >-
       Token the comments are posted with. Only the comment step sees it: it is
-      removed from the environment before git and safelint run.
+      removed from the environment before git and safelint run. Not used when
+      `app-id` and `private-key` are given and a token for the app can be
+      created.
     required: false
     default: ${{ github.token }}
+  app-id:
+    description: >-
+      Client ID (or the numeric app ID) of the organisation's own GitHub App, so
+      the comments are posted under its name and avatar instead of
+      `github-actions[bot]`. Given together with `private-key`. The app needs
+      Pull requests: read and write, and Contents: read, and must be installed
+      on the repository.
+    required: false
+    default: ""
+  private-key:
+    description: >-
+      Private key of the app named by `app-id`, from a secret. It is handed to
+      `actions/create-github-app-token`, which creates a token for this
+      repository alone and revokes it when the job ends. safelint never sees
+      the key.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -89,6 +108,23 @@ runs:
         enable-cache: false
         add-problem-matchers: false
 
+    # Pull requests from forks and Dependabot get no secrets, so the key is
+    # empty there and this is skipped; those runs do not comment anyway. A
+    # failure (the app not installed, a wrong key) is reported by the step and
+    # the comments fall back to `github-token`, so it never stops the lint.
+    - name: Create a token for the app
+      id: app-token
+      if: inputs.app-id != '' && inputs.private-key != '' && inputs.comments != 'none'
+      continue-on-error: true
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+      with:
+        client-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        owner: ${{ github.repository_owner }}
+        repositories: ${{ github.event.repository.name }}
+        permission-pull-requests: write
+        permission-contents: read
+
     - name: Lint the changed lines
       shell: bash
       # Every input reaches the script through the environment, never through
@@ -104,7 +140,11 @@ runs:
         INPUT_SAFELINT_VERSION: ${{ inputs.safelint-version }}
         INPUT_COMMENTS: ${{ inputs.comments }}
         INPUT_MAX_COMMENTS: ${{ inputs.max-comments }}
-        SAFELINT_TOKEN: ${{ inputs.github-token }}
+        SAFELINT_TOKEN: ${{ steps.app-token.outputs.token || inputs.github-token }}
+        INPUT_APP_ID: ${{ inputs.app-id }}
+        SAFELINT_APP_KEY_GIVEN: ${{ inputs.private-key != '' }}
+        SAFELINT_APP_OUTCOME: ${{ steps.app-token.outcome }}
+        SAFELINT_APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
         SAFELINT_PR_NUMBER: ${{ github.event.pull_request.number }}
         SAFELINT_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         SAFELINT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
