@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 pr_comments = action.pr_comments
 _BOT = "github-actions[bot]"
+_APP = "acme-lint[bot]"
 
 
 @pytest.fixture()
@@ -62,6 +63,8 @@ class _FakeApi:
         self.fail: dict[tuple[str, str], int] = {}
         self.diff_lines: set[int] | None = None
         self.next_id = 100
+        # Who the token posts as: the default token's bot, or an app's.
+        self.login = _BOT
         self.routes = (
             ("GET", r"/issues/\d+/comments$", lambda _m, _p: self.issue),
             ("POST", r"/issues/\d+/comments$", lambda _m, p: self._add(self.issue, p)),
@@ -101,7 +104,7 @@ class _FakeApi:
 
     def _add(self, store: list[dict], payload: dict, **extra: object) -> dict:
         self.next_id += 1
-        comment = {"id": self.next_id, "body": payload["body"], "user": {"login": _BOT}, **extra}
+        comment = {"id": self.next_id, "body": payload["body"], "user": {"login": self.login}, **extra}
         store.append(comment)
         return comment
 
@@ -444,6 +447,67 @@ def test_comment_context_for_a_pull_request() -> None:
     assert context == pr_comments.Context("https://ghe.example/api/v3", "https://example.test", "o/r", 7, "abc123", "secret-token", pr_comments.scope_of("ci", "lint", ""), 50)
 
 
+_APP_ENV = {"INPUT_APP_ID": "Iv23li", "SAFELINT_APP_KEY_GIVEN": "true", "SAFELINT_APP_OUTCOME": "success", "SAFELINT_APP_SLUG": "acme-lint"}
+
+
+@pytest.mark.parametrize(
+    ["env", "warning"],
+    (
+        [{}, ""],
+        [{"INPUT_APP_ID": "", "SAFELINT_APP_KEY_GIVEN": "false", "SAFELINT_APP_OUTCOME": "", "SAFELINT_APP_SLUG": ""}, ""],
+        [{**_APP_ENV, "SAFELINT_APP_KEY_GIVEN": "false"}, "`app-id` was given without `private-key`"],
+        [{**_APP_ENV, "INPUT_APP_ID": " "}, "`private-key` was given without `app-id`"],
+        [{**_APP_ENV, "SAFELINT_APP_OUTCOME": "failure"}, "No token could be created for the app"],
+        [{**_APP_ENV, "SAFELINT_APP_SLUG": "acme\n::error::x"}, "No token could be created for the app"],
+    ),
+)
+def test_poster_falls_back_to_the_default_token(env: dict[str, str], warning: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert action.poster(env) == (_BOT, frozenset())
+    out = capsys.readouterr().out
+    assert (warning in out and out.startswith("::warning title=safelint comments::")) if warning else out == ""
+
+
+def test_comment_context_posts_as_the_app_and_retires_the_default_tokens_comments(capsys: pytest.CaptureFixture[str]) -> None:
+    env = _comment_env(**_APP_ENV)
+    context, _why = action.comment_context(action.read_inputs(env), env, "secret-token")
+    assert context is not None
+    assert (context.login, context.former) == (_APP, frozenset({_BOT}))
+    assert capsys.readouterr().out == ""
+
+
+def test_plan_retires_the_former_logins_comments_and_reposts_their_findings() -> None:
+    standing, moved_over = _placement(), _placement(key="b" * 16)
+    context = _context(login=_APP, former=frozenset({_BOT}))
+    existing = [
+        {**_standing(standing, 1), "user": {"login": _APP}},
+        _standing(moved_over, 2),
+        _standing(_placement(key="c" * 16), 3),
+        {**_standing(moved_over, 4), "user": {"login": "someone"}},
+    ]
+    plan = pr_comments.plan_inline(context, existing, [standing, moved_over])
+    assert (plan.retire, plan.delete, plan.update, plan.kept) == ([2, 3], [], [], 1)
+    assert plan.create == [moved_over]
+
+
+def test_the_default_token_never_retires_anything() -> None:
+    plan = pr_comments.plan_inline(_context(former=frozenset({_BOT})), [_standing(_placement(), 1)], [_placement()])
+    assert (plan.retire, plan.kept) == ([], 1)
+
+
+@pytest.mark.parametrize(["status", "stuck"], ([403, 1], [404, 0]))
+def test_a_former_comment_that_cannot_be_deleted_is_counted_not_raised(status: int, stuck: int) -> None:
+    api = _FakeApi()
+    api.login = _APP
+    api.review = [_standing(_placement(), 1)]
+    marker = pr_comments.summary_marker("0123abcd")
+    api.issue = [_own(f"{marker}\nold", id=2)]
+    api.fail[("DELETE", "/comments/")] = status
+    github = pr_comments.GitHub(_context(login=_APP, former=frozenset({_BOT})), api)
+    assert pr_comments.post_summary(github, "now", worth_posting=True) == stuck
+    assert pr_comments.post_inline(github, [_placement()]).stuck == stuck
+    assert [comment["user"]["login"] for comment in api.issue + api.review] == [_BOT, _APP, _BOT, _APP]
+
+
 def _layout(project: _Project, head: str) -> Any:
     names = {"old.py": "old.py"}
     return action.Layout(project.repo, names, lambda _shown: [(78, 81)], head)
@@ -561,6 +625,36 @@ def test_main_comments_once_then_edits_and_removes_but_never_reposts(project: _P
     assert "new.py" not in {comment["path"] for comment in api.review}
     # Nothing in the environment carried the token past the comment step.
     assert "SAFELINT_TOKEN" not in action.os.environ
+
+
+def test_main_moves_the_comments_to_the_app_once(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _git(project.root, "checkout", "-q", "feature")
+    api = _FakeApi()
+    _comment_run(project, monkeypatch, api, project.head)
+    first = len(api.review)
+
+    # The organisation switches to its own app: each comment is replaced once.
+    api.login = _APP
+    capsys.readouterr()
+    _comment_run(project, monkeypatch, api, project.head, **_APP_ENV)
+    assert {comment["user"]["login"] for comment in api.issue + api.review} == {_APP}
+    assert (len(api.issue), len(api.review)) == (1, first)
+    assert f"review comments as {_APP}: {first} posted, 0 edited, {first} removed." in capsys.readouterr().out
+
+    # After that the app's comments are its own and nothing is written.
+    before = len(api.writes())
+    _comment_run(project, monkeypatch, api, project.head, **_APP_ENV)
+    assert api.writes()[before:] == []
+
+
+def test_post_comments_warns_about_comments_it_could_not_retire(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = _FakeApi()
+    api.login = _APP
+    api.issue = [_own(pr_comments.summary_marker("0123abcd") + "\nold", id=2)]
+    api.fail[("DELETE", "/issues/comments/")] = 403
+    monkeypatch.setattr(pr_comments.urllib.request, "urlopen", api)
+    action.post_comments(action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=78)]), _layout(project, ""), _context(login=_APP, former=frozenset({_BOT})))
+    assert f"::warning title=safelint comments::1 comment(s) posted earlier as {_BOT} could not be deleted" in capsys.readouterr().out
 
 
 def test_main_keeps_safelint_and_git_away_from_the_token(project: _Project, monkeypatch: pytest.MonkeyPatch) -> None:
