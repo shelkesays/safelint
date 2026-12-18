@@ -848,6 +848,29 @@ def _utf8(text: str) -> bool:
     return True
 
 
+def poster(env: Mapping[str, str]) -> tuple[str, frozenset[str]]:
+    """Return the login the comments are posted as, and the login this job may have posted as before.
+
+    With an app's token that is the app's ``<slug>[bot]``, and the default
+    token's comments are the ones to retire. Without one (no app given, half of
+    one given, or the token step failed) ``github-token`` posts, and why is
+    said as a warning when an app was asked for.
+    """
+    app_id = bool(env.get("INPUT_APP_ID", "").strip())
+    key = env.get("SAFELINT_APP_KEY_GIVEN", "").strip() == "true"
+    if not app_id and not key:
+        return pr_comments.DEFAULT_LOGIN, frozenset()
+    if app_id != key:
+        given, missing = ("app-id", "private-key") if app_id else ("private-key", "app-id")
+        print(f"::warning title=safelint comments::`{given}` was given without `{missing}`, so the comments are posted with `github-token`.")
+        return pr_comments.DEFAULT_LOGIN, frozenset()
+    slug = env.get("SAFELINT_APP_SLUG", "").strip()
+    if env.get("SAFELINT_APP_OUTCOME", "") != "success" or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
+        print("::warning title=safelint comments::No token could be created for the app (the step before this one says why), so the comments are posted with `github-token`.")
+        return pr_comments.DEFAULT_LOGIN, frozenset()
+    return f"{slug}[bot]", frozenset({pr_comments.DEFAULT_LOGIN})
+
+
 def comment_context(inputs: Inputs, env: Mapping[str, str], token: str) -> tuple[pr_comments.Context | None, str]:
     """Return where to comment, or ``None`` and the reason there is nothing to comment on.
 
@@ -867,6 +890,7 @@ def comment_context(inputs: Inputs, env: Mapping[str, str], token: str) -> tuple
     if not token:
         return None, "Not commenting: no `github-token` was given."
     scope = pr_comments.scope_of(env.get("GITHUB_WORKFLOW", ""), env.get("GITHUB_JOB", ""), inputs.path)
+    login, former = poster(env)
     context = pr_comments.Context(
         api_url=env.get("GITHUB_API_URL", "https://api.github.com").rstrip("/"),
         server_url=env.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/"),
@@ -876,6 +900,8 @@ def comment_context(inputs: Inputs, env: Mapping[str, str], token: str) -> tuple
         token=token,
         scope=scope,
         max_comments=inputs.max_comments,
+        login=login,
+        former=former,
     )
     return context, ""
 
@@ -905,7 +931,7 @@ def post_comments(report: Report, layout: Layout, context: pr_comments.Context) 
     """Bring the pull request's comments up to date, reporting a failure without failing the job."""
     github = pr_comments.GitHub(context)
     try:
-        pr_comments.post_summary(github, summary_comment(report, layout, context), worth_posting=bool(report.findings or report.skipped_count))
+        stuck = pr_comments.post_summary(github, summary_comment(report, layout, context), worth_posting=bool(report.findings or report.skipped_count))
         plan = pr_comments.post_inline(github, placements(report, layout))
     except pr_comments.ApiError as err:
         if err.status == 403:
@@ -913,7 +939,10 @@ def post_comments(report: Report, layout: Layout, context: pr_comments.Context) 
         else:
             print(f"::warning title=safelint comments::The pull request comments could not be updated: {escape_data(str(err))}")
         return
-    print(f"safelint: review comments: {len(plan.create)} posted, {len(plan.update)} edited, {len(plan.delete)} removed.")
+    print(f"safelint: review comments as {context.login}: {len(plan.create)} posted, {len(plan.update)} edited, {len(plan.delete) + len(plan.retire) - plan.stuck} removed.")
+    stuck += plan.stuck
+    if stuck:
+        print(f"::warning title=safelint comments::{stuck} comment(s) posted earlier as {', '.join(sorted(context.former))} could not be deleted; remove them by hand.")
     if plan.over_cap:
         print(f"safelint: {plan.over_cap} error(s) have no review comment because of `max-comments`; the summary lists them.")
 

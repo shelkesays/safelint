@@ -107,6 +107,13 @@ moves to the app's `<slug>[bot]` login, and keeps accepting
 `github-actions[bot]` for a while so comments already on open pull requests are
 still recognised and cleaned up.
 
+As built: the app cannot edit another account's comments, so "cleaned up" means
+the old login's comments are deleted and reposted under the app, once. The
+token step has `continue-on-error`, and any failure falls back to
+`github-token` with a warning. `app-id` is passed to the upstream action's
+`client-id`, since its own `app-id` input is deprecated; either kind of ID
+works there.
+
 ## 3. Decisions (settled by the owner, 2026-11-29)
 
 ### Versioning and publishing: a floating `v2`, moved by hand
