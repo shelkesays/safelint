@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   **No version bump: this touches no `src/`.** It ships with the `v2` tag move.
 
+### Changed
+
+- **CI and the action: bump two pinned GitHub Actions** (folded in from Dependabot PR #300): `astral-sh/setup-uv` v10.4.0 -> v10.4.2 across the five workflow pin sites and `action.yml`, and `anthropics/claude-code-action` v1.0.295 -> v1.0.298 in `claude-review.yml`. Still SHA-pinned. `setup-uv`'s `v10.4.2` is a lightweight tag resolving straight to commit `36300ba`; `claude-code-action`'s `v1.0.298` is annotated and was dereferenced to commit `bbf0250`, both matching what the PR proposed. Neither range adds, renames or removes an input: v10.4.1 only refreshes bundled checksums and v10.4.2 makes `download-from-astral-mirror: false` apply to the version manifest too (this repository leaves that input unset); v1.0.296 to v1.0.298 bump the bundled Claude Code and harden config restoration and prompt building, with none marked breaking. The `action.yml` change reaches `@v2` users with the next `v2` tag move. Nothing in the published wheel changes.
+
 ### Security
 
 - **The release workflow's build no longer runs with a write token (#292).** `publish.yml`'s `build` job carried `contents: write` for one step, the RC tag push, and on the final path sat in the environment that holds `RELEASE_PAT`, while also running `uv build`, which executes the build backend. Nothing passed either credential to that step, so there was no known exposure; the permission was simply wider than the one step that needed it. Dating the CHANGELOG and pushing the tag are now a separate `tag` job, whose only steps are a checkout and scripts from this repository. `build` follows it with the workflow default of `contents: read`, no environment and no secret, and builds from the tag. Both release paths run both jobs, so no downstream job needs skipped-dependency handling. A side effect: a failed `build` can now be retried with "Re-run failed jobs", where before the retry would have stopped at the tag that already existed.
