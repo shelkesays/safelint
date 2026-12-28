@@ -146,6 +146,8 @@ class InlinePlan:
     retire: list[int] = field(default_factory=list)
     kept: int = 0
     over_cap: int = 0
+    # New comments GitHub would not take on the line or on the file.
+    unplaced: int = 0
     # Comments under a former login that could not be deleted.
     stuck: int = 0
 
@@ -379,15 +381,29 @@ def retire(github: GitHub, path: str) -> bool:
     return True
 
 
-def post_summary(github: GitHub, body: str, *, worth_posting: bool) -> int:
+def read_comments(github: GitHub) -> tuple[list[dict], list[dict]]:
+    """Return the pull request's conversation comments and review comments, both read in full.
+
+    Both are read before anything is changed, so a listing that fails leaves
+    every comment as it was rather than half brought up to date.
+    """
+    context = github.context
+    base = f"/repos/{context.repository}"
+    return github.every_page(f"{base}/issues/{context.number}/comments"), github.every_page(f"{base}/pulls/{context.number}/comments")
+
+
+def post_summary(github: GitHub, body: str, *, worth_posting: bool, comments: Sequence[Mapping[str, object]] | None = None) -> int:
     """Edit this job's summary comment to *body*, or create it when there is something to say.
 
-    Returns how many summaries under a former login could not be deleted.
+    *comments* is the conversation as :func:`read_comments` read it (read
+    here when not given). Returns how many summaries under a former login
+    could not be deleted.
     """
     context = github.context
     issue = f"/repos/{context.repository}/issues/{context.number}/comments"
     text = f"{summary_marker(context.scope)}\n{body}"[:BODY_LIMIT]
-    comments = github.every_page(issue)
+    if comments is None:
+        comments = github.every_page(issue)
     current_login = frozenset({context.login})
     own = [comment for comment in comments if is_own_summary(comment, context.scope, current_login)]
     former = [comment for comment in comments if is_own_summary(comment, context.scope, context.former - current_login)]
@@ -405,34 +421,48 @@ def post_summary(github: GitHub, body: str, *, worth_posting: bool) -> int:
     return stuck
 
 
-def _create(github: GitHub, placement: Placement) -> None:
-    """Post the review comment for *placement*, on the file when GitHub will not take the line."""
+def _post_unless_refused(github: GitHub, path: str, payload: Mapping[str, object]) -> bool:
+    """POST *payload*, and say whether GitHub took it. A 422 (it will not take that place) is not raised."""
+    try:
+        github.call("POST", path, payload)
+    except ApiError as err:
+        if err.status != 422:
+            raise
+        return False
+    return True
+
+
+def _create(github: GitHub, placement: Placement) -> bool:
+    """Post the review comment for *placement*, on the file when GitHub will not take the line.
+
+    Returns ``False`` when GitHub takes neither, so one finding it will not
+    place does not stop the comments after it.
+    """
     context = github.context
     pulls = f"/repos/{context.repository}/pulls/{context.number}/comments"
     payload: dict[str, object] = {"commit_id": context.head_sha, "path": placement.path, "body": inline_body(context, placement, moved=False)}
-    if placement.line is None:
-        github.call("POST", pulls, {**payload, "subject_type": "file"})
-        return
-    try:
-        github.call("POST", pulls, {**payload, "line": placement.line, "side": "RIGHT"})
-    except ApiError as err:
-        # 422: the line is not part of the pull request's diff as GitHub
-        # computes it. The file is, so the comment goes there, saying where.
-        if err.status != 422:
-            raise
-        github.call("POST", pulls, {**payload, "body": inline_body(context, placement, moved=True), "subject_type": "file"})
+    # The line, when there is one; else (or when the line is not part of the
+    # pull request's diff as GitHub computes it) the file, saying where.
+    if placement.line is not None and _post_unless_refused(github, pulls, {**payload, "line": placement.line, "side": "RIGHT"}):
+        return True
+    moved = placement.line is not None
+    return _post_unless_refused(github, pulls, {**payload, "body": inline_body(context, placement, moved=moved), "subject_type": "file"})
 
 
-def post_inline(github: GitHub, desired: Sequence[Placement]) -> InlinePlan:
-    """Bring the review comments in line with *desired* and return what was planned."""
+def post_inline(github: GitHub, desired: Sequence[Placement], existing: Sequence[Mapping[str, object]] | None = None) -> InlinePlan:
+    """Bring the review comments in line with *desired* and return what was planned.
+
+    *existing* is the review comments as :func:`read_comments` read them (read
+    here when not given).
+    """
     context = github.context
-    existing = github.every_page(f"/repos/{context.repository}/pulls/{context.number}/comments")
+    if existing is None:
+        existing = github.every_page(f"/repos/{context.repository}/pulls/{context.number}/comments")
     plan = plan_inline(context, existing, desired)
     plan.stuck = sum(not retire(github, f"/repos/{context.repository}/pulls/comments/{comment_id}") for comment_id in plan.retire)
     for comment_id in plan.delete:
         github.call("DELETE", f"/repos/{context.repository}/pulls/comments/{comment_id}")
     for comment_id, body in plan.update:
         github.call("PATCH", f"/repos/{context.repository}/pulls/comments/{comment_id}", {"body": body})
-    for placement in plan.create:
-        _create(github, placement)
+    plan.unplaced = sum(not _create(github, placement) for placement in plan.create)
     return plan

@@ -281,12 +281,16 @@ jobs:
           name: dist
           path: dist/
           if-no-files-found: error
+          # A re-run of a `build` that failed after this upload replaces it,
+          # rather than stopping at "an artifact with this name exists".
+          overwrite: true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: release-notes
           path: release-notes.md
           if-no-files-found: error
+          overwrite: true
 
   publish:
     name: Publish to PyPI

@@ -747,6 +747,26 @@ class Layout:
     hunks: dict[str, list[tuple[int, int, int]]] = field(default_factory=dict)
     head_present: bool | None = None
     checkout: str | None = None
+    in_head_cache: dict[str, bool] = field(default_factory=dict)
+
+    def in_head(self, path: str) -> bool:
+        """Whether *path* exists in the pull request's head, so a comment or link can name it there.
+
+        A file the base branch renamed has its new name in the merge checkout
+        but its old one in the head. Unknown (no head commit to look in) counts
+        as present, as before.
+        """
+        if self.checkout is None:
+            self.checkout = commit_sha(self.repo, "HEAD") or ""
+        if not self.head_sha or self.head_sha == self.checkout:
+            return True
+        if self.head_present is None:
+            self.head_present = ensure_commit(self.repo, self.head_sha)
+        if not self.head_present:
+            return True
+        if path not in self.in_head_cache:
+            self.in_head_cache[path] = git(self.repo, ["cat-file", "-e", f"{self.head_sha}:{path}"]).returncode == 0
+        return self.in_head_cache[path]
 
     def to_head(self, path: str, line: int) -> int | None:
         """Return where *line* of *path* in the checkout is in the pull request's head, or ``None``.
@@ -825,14 +845,15 @@ def anchor_line(finding: Finding, ranges: Sequence[tuple[int, int]]) -> int | No
 def placements(report: Report, layout: Layout) -> list[pr_comments.Placement]:
     """Return where each error's review comment belongs.
 
-    A file whose name cannot be sent to the API (it is not UTF-8) gets no
-    review comment; it is still in the summary.
+    A file whose name cannot be sent to the API (it is not UTF-8), or that
+    has another name in the pull request's head (the base branch renamed it),
+    gets no review comment; it is still in the summary.
     """
     errors = [finding for finding in report.findings if finding.severity == Severity.ERROR]
     found = []
     for finding, key in zip(errors, pr_comments.finding_keys(errors), strict=True):
         path = layout.names.get(finding.path)
-        if path is None or not _utf8(path):
+        if path is None or not _utf8(path) or not layout.in_head(path):
             continue
         line = anchor_line(finding, layout.lookup(finding.path))
         head_line = None if line is None else layout.to_head(path, line)
@@ -921,7 +942,7 @@ def summary_comment(report: Report, layout: Layout, context: pr_comments.Context
 
     def link(finding: Finding) -> tuple[str, int | None] | None:
         path = layout.names.get(finding.path)
-        if path is None or not _utf8(path):
+        if path is None or not _utf8(path) or not layout.in_head(path):
             return None
         line = layout.to_head(path, finding.lineno) if finding.lineno >= 1 else None
         return pr_comments.blob_link(context, path, line), line
@@ -949,37 +970,65 @@ def token_login(github: pr_comments.GitHub) -> str | None:
     return login if isinstance(login, str) and login else None
 
 
+def _with_login(context: pr_comments.Context) -> pr_comments.Context | None:
+    """Return *context* with the login its token posts as filled in, or ``None`` when it cannot be found out."""
+    if context.login:
+        return context
+    login = token_login(pr_comments.GitHub(context))
+    if login is None:
+        print(
+            "::notice title=safelint comments::Not commenting: the account `github-token` posts as cannot be found out,"
+            " so earlier comments could not be recognised. For an app, pass `app-id` and `private-key` instead."
+        )
+        return None
+    return dataclasses.replace(context, login=login)
+
+
+def _bring_up_to_date(github: pr_comments.GitHub, report: Report, layout: Layout) -> tuple[int, pr_comments.InlinePlan] | None:
+    """Apply the summary and review comments, returning what was done, or ``None`` when the run is stale.
+
+    Both listings are read, then the head checked, before anything is
+    written; the head is checked again before the review comments.
+    """
+    conversation, review = pr_comments.read_comments(github)
+    if not github.fetch_is_current():
+        return None
+    body, desired = summary_comment(report, layout, github.context), placements(report, layout)
+    stuck = pr_comments.post_summary(github, body, worth_posting=bool(report.findings or report.skipped_count), comments=conversation)
+    if not github.fetch_is_current():
+        return None
+    return stuck, pr_comments.post_inline(github, desired, review)
+
+
+def _report_plan(context: pr_comments.Context, stuck: int, plan: pr_comments.InlinePlan) -> None:
+    """Say in the log what was done to the review comments, and what could not be."""
+    print(f"safelint: review comments as {context.login}: {len(plan.create)} posted, {len(plan.update)} edited, {len(plan.delete) + len(plan.retire) - plan.stuck} removed.")
+    stuck += plan.stuck
+    if stuck:
+        print(f"::warning title=safelint comments::{stuck} comment(s) posted earlier as {', '.join(sorted(context.former))} could not be deleted; remove them by hand.")
+    if plan.unplaced:
+        print(f"safelint: GitHub would not take {plan.unplaced} review comment(s) on their line or file; the summary lists them.")
+    if plan.over_cap:
+        print(f"safelint: {plan.over_cap} error(s) have no review comment because of `max-comments`; the summary lists them.")
+
+
 def post_comments(report: Report, layout: Layout, context: pr_comments.Context) -> None:
     """Bring the pull request's comments up to date, reporting a failure without failing the job."""
-    github = pr_comments.GitHub(context)
-    if not context.login:
-        login = token_login(github)
-        if login is None:
-            print(
-                "::notice title=safelint comments::Not commenting: the account `github-token` posts as cannot be found out,"
-                " so earlier comments could not be recognised. For an app, pass `app-id` and `private-key` instead."
-            )
-            return
-        context = dataclasses.replace(context, login=login)
-        github = pr_comments.GitHub(context)
+    resolved = _with_login(context)
+    if resolved is None:
+        return
     try:
-        if not github.fetch_is_current():
-            print("::notice title=safelint comments::Not commenting: the pull request has moved on since this run started, and the newer run's comments stand.")
-            return
-        stuck = pr_comments.post_summary(github, summary_comment(report, layout, context), worth_posting=bool(report.findings or report.skipped_count))
-        plan = pr_comments.post_inline(github, placements(report, layout))
+        done = _bring_up_to_date(pr_comments.GitHub(resolved), report, layout)
     except pr_comments.ApiError as err:
         if err.status == 403:
             print("::notice title=safelint comments::Not commenting: the token cannot write to the pull request. Grant `pull-requests: write` to the job, or set `comments: none`.")
         else:
             print(f"::warning title=safelint comments::The pull request comments could not be updated: {escape_data(str(err))}")
         return
-    print(f"safelint: review comments as {context.login}: {len(plan.create)} posted, {len(plan.update)} edited, {len(plan.delete) + len(plan.retire) - plan.stuck} removed.")
-    stuck += plan.stuck
-    if stuck:
-        print(f"::warning title=safelint comments::{stuck} comment(s) posted earlier as {', '.join(sorted(context.former))} could not be deleted; remove them by hand.")
-    if plan.over_cap:
-        print(f"safelint: {plan.over_cap} error(s) have no review comment because of `max-comments`; the summary lists them.")
+    if done is None:
+        print("::notice title=safelint comments::Not commenting: the pull request has moved on since this run started, and the newer run's comments stand.")
+        return
+    _report_plan(resolved, *done)
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
