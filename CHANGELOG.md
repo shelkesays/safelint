@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **CI: the action self-test now posts its comments for real.** The `Action self-test` job gets `pull-requests: write` (that job only; the workflow default stays `contents: read`), so every pull request into this repository exercises the comment step end to end: the summary comment, review comments on errors, and editing them in place on the next push. Pull requests from forks still get a read-only token and are not commented on.
+- **The action: bump `actions/create-github-app-token` v3.4.0 -> v3.5.0** (folded in from Dependabot PR #304). Still SHA-pinned; `v3.5.0` is a lightweight tag resolving to commit `acaece7`, matching the PR. The release adds GitHub Actions OIDC authentication, used only when `private-key` is omitted, which this action never does: the step only runs when both `app-id` and `private-key` are given. Ships with the `v2` tag move.
+
 - **CI and the action: bump two pinned GitHub Actions** (folded in from Dependabot PR #300): `astral-sh/setup-uv` v10.4.0 -> v10.4.2 across the five workflow pin sites and `action.yml`, and `anthropics/claude-code-action` v1.0.295 -> v1.0.298 in `claude-review.yml`. Still SHA-pinned. `setup-uv`'s `v10.4.2` is a lightweight tag resolving straight to commit `36300ba`; `claude-code-action`'s `v1.0.298` is annotated and was dereferenced to commit `bbf0250`, both matching what the PR proposed. Neither range adds, renames or removes an input: v10.4.1 only refreshes bundled checksums and v10.4.2 makes `download-from-astral-mirror: false` apply to the version manifest too (this repository leaves that input unset); v1.0.296 to v1.0.298 bump the bundled Claude Code and harden config restoration and prompt building, with none marked breaking. The `action.yml` change reaches `@v2` users with the next `v2` tag move. Nothing in the published wheel changes.
 
 ### Security
