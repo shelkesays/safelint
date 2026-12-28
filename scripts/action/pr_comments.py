@@ -32,6 +32,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
 import html
+import http.client
 import json
 import re
 from typing import TYPE_CHECKING, Any, Protocol
@@ -153,7 +154,11 @@ class InlinePlan:
 
 
 def scope_of(workflow: str, job: str, path: str) -> str:
-    """Return the short id that keeps one job's comments apart from another's on the same pull request."""
+    """Return the short id that keeps one job's comments apart from another's on the same pull request.
+
+    *workflow* is the workflow's file, not its display name, which two files
+    can share.
+    """
     return hashlib.sha256(f"{workflow}\0{job}\0{path}".encode("utf-8", "surrogateescape")).hexdigest()[:8]
 
 
@@ -284,7 +289,10 @@ def plan_inline(context: Context, existing: Sequence[Mapping[str, object]], desi
         if body != comment.get("body"):
             plan.update.append((comment_id, body))
     room = max(context.max_comments - plan.kept, 0)
-    fresh = [placement for placement in desired if placement.key not in handled]
+    # A finding whose comment is being moved to the new login was standing, so
+    # it is replaced before any new finding takes a place under the cap.
+    moving = {own_key(comment, context.scope, former) for comment in existing}
+    fresh = sorted((placement for placement in desired if placement.key not in handled), key=lambda placement: placement.key not in moving)
     plan.create = fresh[:room]
     plan.over_cap = len(fresh) - len(plan.create)
     return plan
@@ -313,23 +321,45 @@ class GitHub:
         try:
             with self.opener(request, timeout=30) as response:
                 raw = response.read()
+            # A reply cut short or not JSON is a failed call like any other, so
+            # it reaches the caller's warning rather than failing the job.
+            return json.loads(raw) if raw else None
         except HTTPError as err:
             raise ApiError(err.code, f"{method} {path}: HTTP {err.code} {err.reason}") from err
-        except (URLError, OSError) as err:
+        except (URLError, OSError, http.client.HTTPException, ValueError) as err:
             raise ApiError(0, f"{method} {path}: {err}") from err
-        return json.loads(raw) if raw else None
 
     def every_page(self, path: str) -> list[dict]:
-        """Return every item of the list at *path*, up to ``MAX_PAGES`` pages."""
+        """Return every item of the list at *path*.
+
+        Raises :class:`ApiError` when a page is not a list, or when the list
+        runs past ``MAX_PAGES`` pages. A partial listing is never returned:
+        a comment missing from it would be taken for one that does not exist,
+        and posted again or left in place when it should go.
+        """
         items: list[dict] = []
         for page in range(1, MAX_PAGES + 1):
             batch = self.call("GET", f"{path}?per_page=100&page={page}")
             if not isinstance(batch, list):
-                break
+                msg = f"GET {path}: page {page} is not a list"
+                raise ApiError(0, msg)
             items.extend(item for item in batch if isinstance(item, dict))
             if len(batch) < 100:
-                break
-        return items
+                return items
+        msg = f"GET {path}: more than {MAX_PAGES * 100} comments, too many to read them all; not updating any"
+        raise ApiError(0, msg)
+
+    def fetch_is_current(self) -> bool:
+        """Whether the pull request's head is still the commit this run linted.
+
+        A run that finishes after a newer push must not overwrite the newer
+        run's comments with its older findings.
+        """
+        context = self.context
+        reply = self.call("GET", f"/repos/{context.repository}/pulls/{context.number}")
+        head = reply.get("head") if isinstance(reply, dict) else None
+        sha = head.get("sha") if isinstance(head, dict) else None
+        return not context.head_sha or sha == context.head_sha
 
 
 # ── Applying ──────────────────────────────────────────────────────────────────

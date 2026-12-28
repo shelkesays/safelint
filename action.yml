@@ -141,6 +141,7 @@ runs:
         INPUT_COMMENTS: ${{ inputs.comments }}
         INPUT_MAX_COMMENTS: ${{ inputs.max-comments }}
         SAFELINT_TOKEN: ${{ steps.app-token.outputs.token || inputs.github-token }}
+        SAFELINT_TOKEN_IS_DEFAULT: ${{ inputs.github-token == github.token }}
         INPUT_APP_ID: ${{ inputs.app-id }}
         SAFELINT_APP_KEY_GIVEN: ${{ inputs.private-key != '' }}
         SAFELINT_APP_OUTCOME: ${{ steps.app-token.outcome }}

@@ -136,5 +136,19 @@ manually for that tag (`gh release create vX.Y.Z --notes-file <notes>
 skips any new run because the tag now exists).
 
 A failed `build` or `publish` can be retried with "Re-run failed jobs" on the
-same run: `build` checks out the tag the `tag` job already pushed, so it does
-not try to create it a second time.
+same run: `build` checks out the commit the `tag` job already tagged, so it does
+not try to create the tag a second time. It also checks that the tag still names
+that commit, and stops if the tag was moved in between.
+
+A re-run of `publish` uploads both files again, and PyPI refuses a file it
+already has. So if an upload stopped half way, with PyPI holding the wheel but
+not the sdist (or the other way round), re-running fails every time and
+`github-release`, which waits on `publish`, never runs. To recover:
+
+1. Download the `dist` artifact from the failed run, which holds the exact files
+   that were built.
+2. Upload only the missing one. Create an API token on PyPI scoped to the
+   `safelint` project, run `uv publish --token <token> dist/<missing file>`,
+   and delete the token straight away. PyPI never lets a file be replaced, so
+   the file already there stays as it is.
+3. Create the GitHub release by hand, as above.

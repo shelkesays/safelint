@@ -126,6 +126,12 @@ jobs:
     permissions:
       contents: write  # the RC tag push, via the run's own token
 
+    # The commit the tag was put on. `build` checks out exactly this commit and
+    # confirms the tag still names it, so moving the tag between the two jobs
+    # (or before a re-run of `build`) cannot change what is published.
+    outputs:
+      sha: ${{ steps.tag.outputs.sha }}
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -135,6 +141,7 @@ jobs:
           persist-credentials: false
 
       - name: Date CHANGELOG (final only), tag, and push
+        id: tag
         env:
           VERSION: ${{ needs.gate.outputs.version }}
           PRERELEASE: ${{ needs.gate.outputs.prerelease }}
@@ -205,6 +212,7 @@ jobs:
           else
             git push "$REPO_URL" "v$VERSION"
           fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build
@@ -220,9 +228,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # Build the tagged commit, not the pushed one: on the final path the
-          # tag sits on the CHANGELOG date-stamp commit the `tag` job made.
-          ref: refs/tags/v${{ needs.gate.outputs.version }}
+          # tag sits on the CHANGELOG date-stamp commit the `tag` job made. By
+          # SHA rather than by tag name, so the tag being moved afterwards
+          # cannot swap in another commit with the same version.
+          ref: ${{ needs.tag.outputs.sha }}
           persist-credentials: false
+
+      - name: Verify the tag still names the commit being built
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          EXPECTED: ${{ needs.tag.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # The tag is lightweight, so the ref points straight at the commit.
+          # Anonymous: the repository is public and this job has no write token.
+          ACTUAL=$(git ls-remote --tags origin "refs/tags/v$VERSION" | cut -f1)
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "Error: tag v$VERSION names ${ACTUAL:-nothing}, not the commit $EXPECTED the tag job created - aborting"
+            exit 1
+          fi
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
