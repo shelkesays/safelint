@@ -67,10 +67,14 @@ class _FakeApi:
         self.login = _BOT
         # The pull request's current head, which a run checks before writing.
         self.head = "abc123"
+        # Heads to report on successive checks, before falling back to ``head``.
+        self.heads: list[str] = []
+        # Files GitHub will not take any review comment on.
+        self.refused_paths: set[str] = set()
         # What ``GET /user`` says, or ``None`` for a token that cannot say.
         self.user: str | None = None
         self.routes = (
-            ("GET", r"/pulls/\d+$", lambda _m, _p: {"head": {"sha": self.head}}),
+            ("GET", r"/pulls/\d+$", lambda _m, _p: {"head": {"sha": self.heads.pop(0) if self.heads else self.head}}),
             ("GET", r"/user$", lambda _m, _p: self._user()),
             ("GET", r"/issues/\d+/comments$", lambda _m, _p: self.issue),
             ("POST", r"/issues/\d+/comments$", lambda _m, p: self._add(self.issue, p)),
@@ -121,6 +125,9 @@ class _FakeApi:
         return comment
 
     def _review(self, payload: dict) -> dict:
+        if payload["path"] in self.refused_paths:
+            url = "https://api.example.test"
+            raise HTTPError(url, 422, "path not in the pull request", Message(), None)
         line = payload.get("line")
         if line is not None and self.diff_lines is not None and line not in self.diff_lines:
             url = "https://api.example.test"
@@ -401,6 +408,15 @@ def test_a_line_github_will_not_take_gets_a_file_comment_that_says_where() -> No
     assert "now at" not in api.review[1]["body"]
 
 
+def test_a_comment_github_will_not_take_anywhere_is_counted_and_the_rest_still_post() -> None:
+    api = _FakeApi()
+    api.diff_lines = {1}
+    api.refused_paths = {"gone.py"}
+    plan = pr_comments.post_inline(pr_comments.GitHub(_context(), api), [_placement(key="b" * 16, path="gone.py"), _placement()])
+    assert plan.unplaced == 1
+    assert [comment["path"] for comment in api.review] == ["a.py"]
+
+
 def test_a_refused_comment_that_is_not_a_diff_problem_is_raised() -> None:
     api = _FakeApi()
     api.fail[("POST", "/pulls/")] = 500
@@ -603,6 +619,22 @@ def test_summary_comment_shows_the_head_line_it_links_to(project: _Project) -> N
     assert "<code>old.py:80</code>" in action.summary_html(report)
 
 
+def test_a_file_the_base_renamed_gets_no_review_comment_and_no_link(project: _Project) -> None:
+    # The base renames old.py to renamed.py after the pull request branched, so
+    # the merge commit has renamed.py while the pull request's head has old.py.
+    _git(project.root, "checkout", "-q", "-b", "renamed-base", project.base)
+    _git(project.root, "mv", "old.py", "renamed.py")
+    _commit(project.root, "base renames")
+    _git(project.root, "merge", "-q", "--no-ff", "feature", "-m", "merge again")
+    layout = action.Layout(project.repo, {"renamed.py": "renamed.py", "old.py": "old.py"}, lambda _shown: [(78, 81)], project.head)
+    assert (layout.in_head("renamed.py"), layout.in_head("old.py")) == (False, True)
+    report = action.Report(fail_on="error", findings=[_finding(path="renamed.py", lineno=78)])
+    assert action.placements(report, layout) == []
+    body = action.summary_comment(report, layout, _context())
+    assert "<code>renamed.py:78</code>" in body
+    assert "renamed.py#L" not in body
+
+
 def test_layout_without_the_head_commit_places_nothing_on_a_line(project: _Project) -> None:
     assert _layout(project, "f" * 40).to_head("old.py", 80) is None
 
@@ -638,6 +670,26 @@ def test_post_comments_reports_an_api_failure_without_failing(project: _Project,
     monkeypatch.setattr(pr_comments.urllib.request, "urlopen", api)
     action.post_comments(action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=78)]), _layout(project, ""), _context())
     assert expected in capsys.readouterr().out
+
+
+def test_post_comments_reads_both_listings_before_changing_anything(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = _FakeApi()
+    api.issue = [_own(pr_comments.summary_marker("0123abcd") + "\nold", id=2)]
+    api.fail[("GET", "/pulls/7/comments")] = 502
+    monkeypatch.setattr(pr_comments.urllib.request, "urlopen", api)
+    action.post_comments(action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=78)]), _layout(project, ""), _context())
+    assert "::warning title=safelint comments::" in capsys.readouterr().out
+    assert api.writes() == []
+
+
+def test_post_comments_checks_the_head_again_before_the_review_comments(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = _FakeApi()
+    api.heads = ["abc123", "newer"]
+    monkeypatch.setattr(pr_comments.urllib.request, "urlopen", api)
+    action.post_comments(action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=78)]), _layout(project, ""), _context())
+    assert "the pull request has moved on" in capsys.readouterr().out
+    assert len(api.issue) == 1
+    assert api.review == []
 
 
 def test_post_comments_leaves_a_newer_runs_comments_alone(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

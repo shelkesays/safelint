@@ -137,7 +137,8 @@ skips any new run because the tag now exists).
 
 A failed `build` or `publish` can be retried with "Re-run failed jobs" on the
 same run: `build` checks out the commit the `tag` job already tagged, so it does
-not try to create the tag a second time. It also checks that the tag still names
+not try to create the tag a second time, and its artifact uploads replace any
+left by the failed attempt. It also checks that the tag still names
 that commit, and stops if the tag was moved in between.
 
 A re-run of `publish` uploads both files again, and PyPI refuses a file it
