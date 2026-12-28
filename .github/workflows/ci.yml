@@ -132,6 +132,13 @@ jobs:
     name: Action self-test
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # This job alone may write to the pull request, so the comment step is
+    # exercised for real: posting, then editing in place on the next push.
+    # A pull request from a fork still gets a read-only token from GitHub, and
+    # the action does not try to comment there.
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
