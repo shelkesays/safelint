@@ -23,6 +23,7 @@ The sequence:
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 import html
 import json
@@ -854,20 +855,23 @@ def poster(env: Mapping[str, str]) -> tuple[str, frozenset[str]]:
     With an app's token that is the app's ``<slug>[bot]``, and the default
     token's comments are the ones to retire. Without one (no app given, half of
     one given, or the token step failed) ``github-token`` posts, and why is
-    said as a warning when an app was asked for.
+    said as a warning when an app was asked for. That is the job's own token
+    unless the caller passed another, whose login is not known here: the empty
+    login asks :func:`post_comments` to look it up.
     """
+    fallback = pr_comments.DEFAULT_LOGIN if env.get("SAFELINT_TOKEN_IS_DEFAULT", "true").strip() != "false" else ""
     app_id = bool(env.get("INPUT_APP_ID", "").strip())
     key = env.get("SAFELINT_APP_KEY_GIVEN", "").strip() == "true"
     if not app_id and not key:
-        return pr_comments.DEFAULT_LOGIN, frozenset()
+        return fallback, frozenset()
     if app_id != key:
         given, missing = ("app-id", "private-key") if app_id else ("private-key", "app-id")
         print(f"::warning title=safelint comments::`{given}` was given without `{missing}`, so the comments are posted with `github-token`.")
-        return pr_comments.DEFAULT_LOGIN, frozenset()
+        return fallback, frozenset()
     slug = env.get("SAFELINT_APP_SLUG", "").strip()
     if env.get("SAFELINT_APP_OUTCOME", "") != "success" or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
         print("::warning title=safelint comments::No token could be created for the app (the step before this one says why), so the comments are posted with `github-token`.")
-        return pr_comments.DEFAULT_LOGIN, frozenset()
+        return fallback, frozenset()
     return f"{slug}[bot]", frozenset({pr_comments.DEFAULT_LOGIN})
 
 
@@ -889,7 +893,10 @@ def comment_context(inputs: Inputs, env: Mapping[str, str], token: str) -> tuple
         return None, "Not commenting: a run Dependabot triggered has a read-only token. The annotations and the job summary have every finding."
     if not token:
         return None, "Not commenting: no `github-token` was given."
-    scope = pr_comments.scope_of(env.get("GITHUB_WORKFLOW", ""), env.get("GITHUB_JOB", ""), inputs.path)
+    # The workflow's file (``owner/repo/.github/workflows/x.yml@ref`` less the
+    # ref), since two files can share a display name.
+    workflow = env.get("GITHUB_WORKFLOW_REF", "").partition("@")[0] or env.get("GITHUB_WORKFLOW", "")
+    scope = pr_comments.scope_of(workflow, env.get("GITHUB_JOB", ""), inputs.path)
     login, former = poster(env)
     context = pr_comments.Context(
         api_url=env.get("GITHUB_API_URL", "https://api.github.com").rstrip("/"),
@@ -927,10 +934,38 @@ def summary_comment(report: Report, layout: Layout, context: pr_comments.Context
     return body
 
 
+def token_login(github: pr_comments.GitHub) -> str | None:
+    """Return the login a caller's own ``github-token`` posts as, or ``None`` when it cannot be told.
+
+    A personal access token can say who it is. An installation token (an app's,
+    made outside this action) cannot, and guessing wrong would make every run
+    post its comments again instead of editing them.
+    """
+    try:
+        reply = github.call("GET", "/user")
+    except pr_comments.ApiError:
+        return None
+    login = reply.get("login") if isinstance(reply, dict) else None
+    return login if isinstance(login, str) and login else None
+
+
 def post_comments(report: Report, layout: Layout, context: pr_comments.Context) -> None:
     """Bring the pull request's comments up to date, reporting a failure without failing the job."""
     github = pr_comments.GitHub(context)
+    if not context.login:
+        login = token_login(github)
+        if login is None:
+            print(
+                "::notice title=safelint comments::Not commenting: the account `github-token` posts as cannot be found out,"
+                " so earlier comments could not be recognised. For an app, pass `app-id` and `private-key` instead."
+            )
+            return
+        context = dataclasses.replace(context, login=login)
+        github = pr_comments.GitHub(context)
     try:
+        if not github.fetch_is_current():
+            print("::notice title=safelint comments::Not commenting: the pull request has moved on since this run started, and the newer run's comments stand.")
+            return
         stuck = pr_comments.post_summary(github, summary_comment(report, layout, context), worth_posting=bool(report.findings or report.skipped_count))
         plan = pr_comments.post_inline(github, placements(report, layout))
     except pr_comments.ApiError as err:

@@ -65,10 +65,12 @@ Each review comment carries a hidden key made from the file, the rule, and the m
 
 A few rules keep this safe on a busy pull request:
 
-- The action only ever edits or deletes a comment written by its own login (`github-actions[bot]`, or your app's, below) that **starts** with its marker for this job. Somebody quoting a marker in their own comment, or the comments of a second safelint job on the same pull request, are left alone. Jobs are told apart by workflow name, job id and `path`.
-- At most `max-comments` review comments are kept (50 by default). An error that already has a comment keeps it whatever the cap, so a new error never pushes an old comment out; errors over the cap are listed in the summary and counted in the log.
+- The action only ever edits or deletes a comment written by its own login (`github-actions[bot]`, or your app's, below) that **starts** with its marker for this job. Somebody quoting a marker in their own comment, or the comments of a second safelint job on the same pull request, are left alone. Jobs are told apart by workflow file, job id and `path`.
+- At most `max-comments` review comments are kept (50 by default). An error that already has a comment keeps it whatever the cap, so a new error never pushes an old comment out; errors over the cap are counted in the log. The summary lists them along with everything else, up to 200 rows (fewer if the comment would pass GitHub's size limit, in which case it says how many it left out); the job's annotations always have every finding.
 - **A pull request from a fork, or a run Dependabot triggered**, gets a read-only token from GitHub. The action does not try to comment there; it annotates and summarises as usual and says why in a notice.
 - If the token cannot write (no `pull-requests: write`), the action says so in a notice and carries on. Commenting never changes the job's result: only the findings do.
+- **A run that finishes after a newer push** leaves the comments alone: before writing, the action checks that the pull request's head is still the commit it linted, so an older run cannot put back findings a newer one cleared.
+- If the comments cannot all be read (more than 3000 on the pull request, or a reply that is cut short), the action changes nothing and says so in a warning, rather than act on a partial list.
 
 The token is `github-token`, which defaults to the job's own `GITHUB_TOKEN`. It is taken out of the environment before git or SafeLint run, so neither of them, nor the installer that fetches SafeLint, ever sees it.
 
@@ -111,7 +113,7 @@ Every input is optional.
 | `safelint-version` | latest stable | Exact SafeLint version to install from PyPI, such as `2.19.0`. Pin it when the job has to be reproducible. Left empty, each run asks PyPI for the latest release, including on a runner that keeps uv's cache between jobs. |
 | `comments` | `errors` | `errors` keeps the summary comment and a review comment per error, as described in [Comments on the pull request](#comments-on-the-pull-request). `none` posts nothing and leaves any earlier comments as they are. |
 | `max-comments` | `50` | Most review comments to keep, from 0 to 1000. An error that already has a comment keeps it whatever this says. |
-| `github-token` | the job's `GITHUB_TOKEN` | Token the comments are posted with. It needs `pull-requests: write`. Not used when the app's token below can be created. |
+| `github-token` | the job's `GITHUB_TOKEN` | Token the comments are posted with. It needs `pull-requests: write`. A personal access token works too, and the comments are posted as its account. For an app, use `app-id` and `private-key` instead: the action cannot tell which account an app token made elsewhere posts as, so it does not comment with one. Not used when the app's token below can be created. |
 | `app-id` | none | Client ID (or numeric ID) of your own GitHub App, to post the comments under its name. Given with `private-key`; see [Posting under your own GitHub App](#posting-under-your-own-github-app). |
 | `private-key` | none | The app's private key, from a secret. |
 

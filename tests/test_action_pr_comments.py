@@ -65,7 +65,13 @@ class _FakeApi:
         self.next_id = 100
         # Who the token posts as: the default token's bot, or an app's.
         self.login = _BOT
+        # The pull request's current head, which a run checks before writing.
+        self.head = "abc123"
+        # What ``GET /user`` says, or ``None`` for a token that cannot say.
+        self.user: str | None = None
         self.routes = (
+            ("GET", r"/pulls/\d+$", lambda _m, _p: {"head": {"sha": self.head}}),
+            ("GET", r"/user$", lambda _m, _p: self._user()),
             ("GET", r"/issues/\d+/comments$", lambda _m, _p: self.issue),
             ("POST", r"/issues/\d+/comments$", lambda _m, p: self._add(self.issue, p)),
             ("PATCH", r"/issues/comments/(\d+)$", lambda m, p: self._edit(self.issue, m, p)),
@@ -89,7 +95,7 @@ class _FakeApi:
         status = next((code for (verb, fragment), code in self.fail.items() if verb == method and fragment in url.path), None)
         if status is not None:
             raise HTTPError(request.full_url, status, "refused", Message(), None)
-        if method == "GET" and parse_qs(url.query).get("page") != ["1"]:
+        if method == "GET" and parse_qs(url.query).get("page", ["1"]) != ["1"]:
             return _Reply(b"[]")
         reply = self._route(method, url.path, payload or {})
         return _Reply(b"" if reply is None else json.dumps(reply).encode())
@@ -101,6 +107,12 @@ class _FakeApi:
                 return handler(match, payload)
         msg = f"no route for {method} {path}"
         raise AssertionError(msg)
+
+    def _user(self) -> dict:
+        if self.user is None:
+            url = "https://api.example.test/user"
+            raise HTTPError(url, 403, "Resource not accessible by integration", Message(), None)
+        return {"login": self.user}
 
     def _add(self, store: list[dict], payload: dict, **extra: object) -> dict:
         self.next_id += 1
@@ -324,17 +336,40 @@ def test_every_page_reads_until_a_short_page() -> None:
 
     github = pr_comments.GitHub(_context(), opener)
     assert len(github.every_page("/list")) == 101
+    # A page that is not a list ends nothing quietly: the listing is refused.
     pages[2] = [{"id": n} for n in range(100, 200)]
-    assert len(github.every_page("/list")) == 200
+    with pytest.raises(pr_comments.ApiError, match="page 3 is not a list"):
+        github.every_page("/list")
 
 
-def test_every_page_stops_at_the_page_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_every_page_refuses_a_listing_past_the_page_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     def full(_request: urllib.request.Request, timeout: float) -> _Reply:
         assert timeout > 0
         return _Reply(json.dumps([{"id": n} for n in range(100)]).encode())
 
     monkeypatch.setattr(pr_comments, "MAX_PAGES", 2)
-    assert len(pr_comments.GitHub(_context(), full).every_page("/list")) == 200
+    with pytest.raises(pr_comments.ApiError, match="more than 200 comments"):
+        pr_comments.GitHub(_context(), full).every_page("/list")
+
+
+class _CutShort(_Reply):
+    def read(self) -> bytes:
+        raise pr_comments.http.client.IncompleteRead(b"[")
+
+
+@pytest.mark.parametrize("reply", (_CutShort(b""), _Reply(b"[{")))
+def test_a_reply_cut_short_or_not_json_is_an_api_error(reply: _Reply) -> None:
+    with pytest.raises(pr_comments.ApiError) as caught:
+        pr_comments.GitHub(_context(), lambda _request, timeout: reply).call("GET", "/x")
+    assert caught.value.status == 0
+
+
+@pytest.mark.parametrize(["head", "expected"], (["abc123", "current"], ["def456", "stale"]))
+def test_is_current_compares_the_pull_requests_head(head: str, expected: str) -> None:
+    api = _FakeApi()
+    api.head = head
+    assert pr_comments.GitHub(_context(), api).fetch_is_current() is (expected == "current")
+    assert pr_comments.GitHub(_context(head_sha=""), api).fetch_is_current()
 
 
 def test_summary_is_created_only_when_worth_it_and_then_edited_in_place() -> None:
@@ -467,6 +502,22 @@ def test_poster_falls_back_to_the_default_token(env: dict[str, str], warning: st
     assert (warning in out and out.startswith("::warning title=safelint comments::")) if warning else out == ""
 
 
+def test_a_callers_own_token_is_looked_up_unless_an_app_posts(capsys: pytest.CaptureFixture[str]) -> None:
+    assert action.poster({"SAFELINT_TOKEN_IS_DEFAULT": "false"}) == ("", frozenset())
+    assert action.poster({**_APP_ENV, "SAFELINT_TOKEN_IS_DEFAULT": "false"}) == (_APP, frozenset({_BOT}))
+    assert action.poster({**_APP_ENV, "SAFELINT_TOKEN_IS_DEFAULT": "false", "SAFELINT_APP_OUTCOME": "failure"})[0] == ""
+    capsys.readouterr()
+
+
+def test_scope_follows_the_workflow_file_not_its_display_name() -> None:
+    env = _comment_env(GITHUB_WORKFLOW_REF="o/r/.github/workflows/a.yml@refs/pull/7/merge")
+    other = _comment_env(GITHUB_WORKFLOW_REF="o/r/.github/workflows/b.yml@refs/pull/7/merge")
+    rerun = _comment_env(GITHUB_WORKFLOW_REF="o/r/.github/workflows/a.yml@refs/heads/x")
+    scopes = [action.comment_context(action.read_inputs(e), e, "t")[0].scope for e in (env, other, rerun)]  # type: ignore[union-attr]
+    assert scopes[0] != scopes[1]
+    assert scopes[0] == scopes[2] == pr_comments.scope_of("o/r/.github/workflows/a.yml", "lint", "")
+
+
 def test_comment_context_posts_as_the_app_and_retires_the_default_tokens_comments(capsys: pytest.CaptureFixture[str]) -> None:
     env = _comment_env(**_APP_ENV)
     context, _why = action.comment_context(action.read_inputs(env), env, "secret-token")
@@ -487,6 +538,12 @@ def test_plan_retires_the_former_logins_comments_and_reposts_their_findings() ->
     plan = pr_comments.plan_inline(context, existing, [standing, moved_over])
     assert (plan.retire, plan.delete, plan.update, plan.kept) == ([2, 3], [], [], 1)
     assert plan.create == [moved_over]
+
+
+def test_a_moving_comment_is_replaced_before_a_new_finding_takes_the_last_place() -> None:
+    new, standing = _placement(key="b" * 16), _placement(key="a" * 16)
+    plan = pr_comments.plan_inline(_context(login=_APP, former=frozenset({_BOT}), max_comments=1), [_standing(standing, 1)], [new, standing])
+    assert (plan.retire, plan.create, plan.over_cap) == ([1], [standing], 1)
 
 
 def test_the_default_token_never_retires_anything() -> None:
@@ -583,6 +640,35 @@ def test_post_comments_reports_an_api_failure_without_failing(project: _Project,
     assert expected in capsys.readouterr().out
 
 
+def test_post_comments_leaves_a_newer_runs_comments_alone(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = _FakeApi()
+    api.head = "newer"
+    monkeypatch.setattr(pr_comments.urllib.request, "urlopen", api)
+    action.post_comments(action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=78)]), _layout(project, ""), _context())
+    assert "the pull request has moved on since this run started" in capsys.readouterr().out
+    assert api.writes() == []
+
+
+def test_post_comments_with_a_callers_token_posts_as_its_account(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = _FakeApi()
+    api.login = api.user = "someone"
+    monkeypatch.setattr(pr_comments.urllib.request, "urlopen", api)
+    report = action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=78)])
+    for _run in range(2):
+        action.post_comments(report, _layout(project, ""), _context(login=""))
+    # The second run recognised the first run's comments, so nothing doubled.
+    assert (len(api.issue), len(api.review)) == (1, 1)
+    assert "review comments as someone: 0 posted" in capsys.readouterr().out
+
+
+def test_post_comments_will_not_guess_who_an_installation_token_is(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    api = _FakeApi()
+    monkeypatch.setattr(pr_comments.urllib.request, "urlopen", api)
+    action.post_comments(action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=78)]), _layout(project, ""), _context(login=""))
+    assert "the account `github-token` posts as cannot be found out" in capsys.readouterr().out
+    assert api.writes() == []
+
+
 def test_post_comments_says_how_many_errors_the_cap_left_out(project: _Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(pr_comments.urllib.request, "urlopen", _FakeApi())
     action.post_comments(action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=78)]), _layout(project, ""), _context(max_comments=0))
@@ -598,6 +684,7 @@ def _comment_run(project: _Project, monkeypatch: pytest.MonkeyPatch, api: _FakeA
     # project's environment would otherwise put its own head back.
     for name, value in _comment_env(**extra).items():
         monkeypatch.setenv(name, value)
+    api.head = head
     return _run_main(project, monkeypatch, INPUT_BASE=project.base, SAFELINT_PR_HEAD_SHA=head, keep=True)
 
 
