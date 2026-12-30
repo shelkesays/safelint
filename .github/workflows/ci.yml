@@ -112,6 +112,42 @@ jobs:
           uv run --no-project python scripts/check_changelog_history.py \
             --base-ref "origin/$BASE_REF"
 
+  release-cut:
+    # Refuses a release pull request into main that sync-development.yml would
+    # not be able to follow. After the release merges, the sync resets
+    # development only when development is already in main or sits at a
+    # published prerelease of this release. A rebase merge rules out the first,
+    # so a release cut from a development that was never bumped to X.Y.ZrcN
+    # (2.20.0) ships and then leaves development unsynced until someone forces
+    # the reset. This catches it before the merge.
+    #
+    # Same per-step conditions as the CHANGELOG history job, for the same
+    # reason: the job reports success on every run rather than skipped on some,
+    # so it can be made a required check without two conclusions per commit.
+    name: Release cut
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: github.event_name == 'pull_request' && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')
+        with:
+          # The prerelease tag and both branches have to be reachable.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        if: github.event_name == 'pull_request' && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')
+        with:
+          python-version: "3.12"
+
+      - name: Development can be reset after this release
+        if: github.event_name == 'pull_request' && github.base_ref == 'main' && startsWith(github.head_ref, 'release/')
+        run: |
+          git fetch --quiet --tags origin \
+            "+refs/heads/development:refs/remotes/origin/development" \
+            "+refs/heads/main:refs/remotes/origin/main"
+          uv run --no-project python scripts/check_release_cut.py \
+            --development-ref origin/development --main-ref origin/main
+
   action-self-test:
     # Runs the composite action from this checkout (`uses: ./`) against the
     # pull request itself. `action.yml` is the one part of the action no Python
