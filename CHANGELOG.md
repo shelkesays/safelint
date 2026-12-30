@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The GitHub Action keeps the right comment when one of several identical findings is fixed (#307).** Findings that share a file, rule and message (two bare `except:` clauses, say) were told apart only by their order down the file. Fixing the first moved the survivor into the first place, so the action kept the fixed finding's comment, edited it to point at the survivor, and deleted the survivor's own comment and its thread. Within such a group the action now pairs each finding with the comment GitHub shows nearest its line, and falls back to the order down the file only for comments marked outdated, which have no line. The fixed finding's comment is the one deleted. A comment paired with another finding of its group is edited to carry that finding's key, so the next run pairs it the same way. Keys and markers are unchanged, so upgrading reposts nothing, and findings that merely move are still left alone. No version bump: this touches no `src/`.
+
 ## [2.20.0] - 2026-12-30
 
 ### Added

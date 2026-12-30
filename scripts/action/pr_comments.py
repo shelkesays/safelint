@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 import hashlib
 import html
 import http.client
+from itertools import product
 import json
 import re
 from typing import TYPE_CHECKING, Any, Protocol
@@ -134,6 +135,10 @@ class Placement:
     line: int | None
     title: str
     message: str
+    # The finding's identity (:func:`finding_identity`). Findings sharing one
+    # are matched to comments by line, so fixing one of them keeps the right
+    # comment. Empty means the key alone identifies the finding.
+    group: str = ""
 
 
 @dataclass
@@ -164,25 +169,36 @@ def scope_of(workflow: str, job: str, path: str) -> str:
     return hashlib.sha256(f"{workflow}\0{job}\0{path}".encode("utf-8", "surrogateescape")).hexdigest()[:8]
 
 
+def finding_identity(finding: FindingLike) -> str:
+    """Return what makes *finding* the same finding from push to push.
+
+    The file, the code and the message with every run of digits replaced, so
+    ``Function "load" is 72 lines`` and ``... is 75 lines`` are the same
+    finding. Line numbers and the text of the flagged line are never part of it.
+    """
+    return "\0".join((finding.path, finding.code or finding.rule, re.sub(r"\d+", "N", finding.message)))
+
+
+def ordinal_key(identity: str, ordinal: int) -> str:
+    """Return the key of the *ordinal*-th finding down the file with *identity*."""
+    return hashlib.sha256(f"{identity}\0{ordinal}".encode("utf-8", "surrogateescape")).hexdigest()[:16]
+
+
 def finding_keys(findings: Sequence[FindingLike]) -> list[str]:
     """Return a key for each of *findings*, in the same order.
 
-    The identity is the file, the code and the message with every run of digits
-    replaced, so ``Function "load" is 72 lines`` and ``... is 75 lines`` are
-    the same finding. Findings that share an identity are told apart by their
-    order down the file, which is stable while they keep their relative places.
-    Line numbers and the text of the flagged line are never part of the key.
+    Findings that share an identity are told apart by their order down the
+    file. When one of them is fixed the order of the rest shifts, so
+    :func:`plan_inline` matches them to comments by line rather than by key.
     """
     order = sorted(range(len(findings)), key=lambda index: (findings[index].lineno, findings[index].end_lineno or 0, index))
-    seen: dict[tuple[str, str, str], int] = {}
+    seen: dict[str, int] = {}
     keys = [""] * len(findings)
     for index in order:
-        finding = findings[index]
-        identity = (finding.path, finding.code or finding.rule, re.sub(r"\d+", "N", finding.message))
+        identity = finding_identity(findings[index])
         ordinal = seen.get(identity, 0)
         seen[identity] = ordinal + 1
-        raw = "\0".join((*identity, str(ordinal)))
-        keys[index] = hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+        keys[index] = ordinal_key(identity, ordinal)
     return keys
 
 
@@ -262,34 +278,111 @@ def _is_moved(comment: Mapping[str, object], placement: Placement) -> bool:
 # ── Planning ──────────────────────────────────────────────────────────────────
 
 
+_Ranked = list[tuple[int, Any]]
+
+
+def _ordinals(desired: Sequence[Placement], depth: int) -> dict[str, tuple[str, int]]:
+    """Map every key a group of *desired* findings could carry to ``(group, ordinal)``.
+
+    A comment may carry the key of a higher ordinal than any finding has now
+    (one of the group was fixed), so the table runs *depth* past the group's
+    size. A placement with no group stands alone under its own key.
+    """
+    sizes: dict[str, int] = {}
+    for placement in desired:
+        sizes[placement.group] = sizes.get(placement.group, 0) + 1
+    table = {placement.key: (placement.key, 0) for placement in desired if not placement.group}
+    for group, size in sizes.items():
+        table.update({ordinal_key(group, ordinal): (group, ordinal) for ordinal in range(size + depth) if group})
+    return table
+
+
+def _shown_line(comment: Mapping[str, object], placement: Placement) -> int | None:
+    """Return the line GitHub shows *comment* on, when it can be compared with *placement*'s."""
+    line = comment.get("line")
+    if not isinstance(line, int) or placement.line is None or comment.get("path") != placement.path:
+        return None
+    return line
+
+
+def _pair(comments: _Ranked, placements: _Ranked) -> tuple[list[tuple[Mapping[str, object], Placement]], list[Mapping[str, object]]]:
+    """Pair one group's comments with its findings; return the pairs and the comments left over.
+
+    GitHub moves a comment with its line as the pull request changes, so a
+    comment is paired with the finding nearest the line it shows on. A
+    comment GitHub marked outdated has no line, and those are paired in their
+    order down the file, as the keys alone would pair them.
+    """
+    pairs = sorted(
+        (abs(line - placement.line), abs(c_ord - p_ord), c_index, p_index)
+        for (c_index, (c_ord, comment)), (p_index, (p_ord, placement)) in product(enumerate(comments), enumerate(placements))
+        if (line := _shown_line(comment, placement)) is not None and placement.line is not None
+    )
+    chosen: dict[int, int] = {}
+    for _, _, c_index, p_index in pairs:
+        if c_index not in chosen and p_index not in chosen.values():
+            chosen[c_index] = p_index
+    rest_c = sorted((c_ord, c_index) for c_index, (c_ord, _) in enumerate(comments) if c_index not in chosen)
+    rest_p = sorted((p_ord, p_index) for p_index, (p_ord, _) in enumerate(placements) if p_index not in chosen.values())
+    chosen.update({c_index: p_index for (_, c_index), (_, p_index) in zip(rest_c, rest_p, strict=False)})
+    matched = [(comments[c_index][1], placements[p_index][1]) for c_index, p_index in chosen.items()]
+    left = [comments[c_index][1] for c_index in range(len(comments)) if c_index not in chosen]
+    return matched, left
+
+
+def _match(own: Sequence[tuple[Mapping[str, object], str]], desired: Sequence[Placement]) -> tuple[list[tuple[Mapping[str, object], Placement]], list[Mapping[str, object]]]:
+    """Pair this job's comments (with their keys) with the findings that stand.
+
+    Returns the pairs and the comments that pair with nothing: fixed findings,
+    and second copies left by two runs that raced.
+    """
+    table = _ordinals(desired, len(own))
+    placements: dict[str, _Ranked] = {}
+    for placement in desired:
+        group, ordinal = table.get(placement.key, (placement.key, 0))
+        placements.setdefault(group, []).append((ordinal, placement))
+    comments: dict[str, _Ranked] = {}
+    left: list[Mapping[str, object]] = []
+    for comment, key in own:
+        if key not in table:
+            left.append(comment)
+            continue
+        group, ordinal = table[key]
+        comments.setdefault(group, []).append((ordinal, comment))
+    matched: list[tuple[Mapping[str, object], Placement]] = []
+    for group, ranked in comments.items():
+        pairs, extra = _pair(ranked, placements.get(group, []))
+        matched += pairs
+        left += extra
+    return matched, left
+
+
 def plan_inline(context: Context, existing: Sequence[Mapping[str, object]], desired: Sequence[Placement]) -> InlinePlan:
     """Work out which review comments to create, edit and delete.
 
     A standing finding keeps its comment whatever the cap, so a new error can
     never push an old comment out. New comments are posted while the total is
-    under ``max_comments``. A second comment with a key already seen (two runs
-    that raced) is deleted. A comment this job left under a former login is
+    under ``max_comments``. Findings that share an identity are matched to
+    comments by the line GitHub shows each comment on (:func:`_pair`), so
+    fixing one of them keeps the others' comments and threads. A second
+    comment for one finding (two runs that raced) is deleted. A comment this job left under a former login is
     retired, and its finding, if it stands, gets a new comment.
     """
     plan = InlinePlan()
-    wanted = {placement.key: placement for placement in desired}
-    handled: set[str] = set()
     current = frozenset({context.login})
     former = context.former - current
     plan.retire = [int(str(comment.get("id", 0))) for comment in existing if own_key(comment, context.scope, former) is not None]
-    for comment in existing:
-        key = own_key(comment, context.scope, current)
-        if key is None:
-            continue
-        comment_id = int(str(comment.get("id", 0)))
-        if key not in wanted or key in handled:
-            plan.delete.append(comment_id)
-            continue
-        handled.add(key)
-        plan.kept += 1
-        body = inline_body(context, wanted[key], moved=_is_moved(comment, wanted[key]))
+    own = [(comment, key) for comment in existing if (key := own_key(comment, context.scope, current)) is not None]
+    matched, left = _match(own, desired)
+    plan.delete = [int(str(comment.get("id", 0))) for comment in left]
+    handled = {placement.key for _, placement in matched}
+    plan.kept = len(matched)
+    for comment, placement in matched:
+        # A comment paired with another of its group's findings is given that
+        # finding's key in the edit, so the next run pairs it the same way.
+        body = inline_body(context, placement, moved=_is_moved(comment, placement))
         if body != comment.get("body"):
-            plan.update.append((comment_id, body))
+            plan.update.append((int(str(comment.get("id", 0))), body))
     room = max(context.max_comments - plan.kept, 0)
     # A finding whose comment is being moved to the new login was standing, so
     # it is replaced before any new finding takes a place under the cap.
