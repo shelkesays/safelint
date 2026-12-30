@@ -10,6 +10,7 @@ edits a comment rather than deleting and reposting it.
 from __future__ import annotations
 
 from email.message import Message
+import hashlib
 import json
 import re
 from typing import TYPE_CHECKING, Any, Self
@@ -290,6 +291,80 @@ def test_plan_deletes_fixed_findings_and_duplicates_but_not_other_peoples_commen
     foreign = {"id": 3, "body": pr_comments.finding_marker("0123abcd", "c" * 16), "user": {"login": "someone"}}
     plan = pr_comments.plan_inline(_context(), [_standing(placement), fixed, foreign, _standing(placement, comment_id=4)], [placement])
     assert sorted(plan.delete) == [2, 4]
+
+
+_GROUP = "a.py\0SAFE201\0Bare except"
+
+
+def _twin(ordinal: int, line: int | None) -> Any:
+    """The *ordinal*-th of a group of identical findings, at *line*."""
+    return _placement(key=pr_comments.ordinal_key(_GROUP, ordinal), line=line, group=_GROUP)
+
+
+def _twin_comment(ordinal: int, line: int | None, comment_id: int) -> dict:
+    """The comment a run left for ``_twin(ordinal, line)``, now shown by GitHub at *line*."""
+    return _standing(_twin(ordinal, line or 1), comment_id=comment_id, line=line)
+
+
+def test_keys_are_unchanged_so_an_upgrade_reposts_nothing() -> None:
+    """``ordinal_key`` hashes exactly what the first version of ``finding_keys`` hashed."""
+    finding = _finding()
+    raw = "\0".join(("a.py", "SAFE101", 'Function "load" is N lines (max N)', "0"))
+    assert pr_comments.finding_keys([finding]) == [hashlib.sha256(raw.encode()).hexdigest()[:16]]
+    assert pr_comments.finding_identity(finding) == 'a.py\0SAFE101\0Function "load" is N lines (max N)'
+
+
+def test_fixing_the_first_of_two_identical_findings_keeps_the_survivors_comment() -> None:
+    """#307: the survivor takes ordinal 0, but its own comment (ordinal 1) is the one kept."""
+    survivor = _twin(0, 50)
+    plan = pr_comments.plan_inline(_context(), [_twin_comment(0, 10, 1), _twin_comment(1, 50, 2)], [survivor])
+
+    assert (plan.delete, plan.create, plan.kept) == ([1], [], 1)
+    # Edited only to carry the survivor's new key; it has not moved, so no link.
+    assert plan.update == [(2, pr_comments.inline_body(_context(), survivor, moved=False))]
+
+
+def test_the_comment_given_a_new_key_is_left_alone_on_the_next_run() -> None:
+    survivor = _twin(0, 50)
+    edited = _standing(survivor, comment_id=2, line=50)
+    plan = pr_comments.plan_inline(_context(), [edited], [survivor])
+    assert (plan.update, plan.delete, plan.create) == ([], [], [])
+
+
+def test_fixing_the_middle_of_three_deletes_only_its_comment() -> None:
+    comments = [_twin_comment(0, 10, 1), _twin_comment(1, 30, 2), _twin_comment(2, 50, 3)]
+    plan = pr_comments.plan_inline(_context(), comments, [_twin(0, 10), _twin(1, 50)])
+    assert plan.delete == [2]
+    assert [comment_id for comment_id, _ in plan.update] == [3]
+
+
+def test_identical_findings_that_only_moved_are_not_edited() -> None:
+    """Lines shifting is the churn phase 2 removed; matching by line must not bring it back."""
+    comments = [_twin_comment(0, 14, 1), _twin_comment(1, 54, 2)]
+    plan = pr_comments.plan_inline(_context(), comments, [_twin(0, 14), _twin(1, 54)])
+    assert (plan.update, plan.delete, plan.create, plan.kept) == ([], [], [], 2)
+
+
+def test_outdated_identical_comments_pair_in_order_down_the_file() -> None:
+    """With no line to go on, the keys' own order decides, as before."""
+    comments = [_twin_comment(1, None, 2), _twin_comment(0, None, 1)]
+    plan = pr_comments.plan_inline(_context(), comments, [_twin(0, 20)])
+    assert plan.delete == [2]
+    assert [comment_id for comment_id, _ in plan.update] == [1]
+
+
+def test_a_new_identical_finding_gets_a_new_comment_and_the_old_ones_stay() -> None:
+    comments = [_twin_comment(0, 10, 1)]
+    plan = pr_comments.plan_inline(_context(), comments, [_twin(0, 5), _twin(1, 10)])
+    assert plan.delete == []
+    assert [placement.line for placement in plan.create] == [5]
+    assert [comment_id for comment_id, _ in plan.update] == [1]
+
+
+def test_a_raced_copy_within_a_group_is_deleted() -> None:
+    comments = [_twin_comment(0, 10, 1), _twin_comment(0, 10, 2)]
+    plan = pr_comments.plan_inline(_context(), comments, [_twin(0, 10)])
+    assert (plan.delete, plan.kept) == ([2], 1)
 
 
 def test_plan_cap_never_evicts_a_standing_comment() -> None:

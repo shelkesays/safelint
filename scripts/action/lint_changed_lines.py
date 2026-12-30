@@ -857,7 +857,8 @@ def placements(report: Report, layout: Layout) -> list[pr_comments.Placement]:
             continue
         line = anchor_line(finding, layout.lookup(finding.path))
         head_line = None if line is None else layout.to_head(path, line)
-        found.append(pr_comments.Placement(key, path, finding.path, head_line, f"{finding.code} {finding.rule}".strip(), finding.message))
+        title = f"{finding.code} {finding.rule}".strip()
+        found.append(pr_comments.Placement(key, path, finding.path, head_line, title, finding.message, pr_comments.finding_identity(finding)))
     return found
 
 
