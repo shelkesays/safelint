@@ -2136,7 +2136,18 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Unreleased">
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2200-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.20.0 - 2026-12-30
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2.20.0 - 2026-12-30">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -4809,7 +4820,18 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Unreleased">
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2200-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2.20.0 - 2026-12-30
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="2.20.0 - 2026-12-30">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -7376,7 +7398,8 @@
 <p>All notable changes to this project will be documented in this file.</p>
 <p>The format is based on <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>,
 and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
-<h2 id="unreleased"><a href="https://github.com/shelkesays/safelint/compare/v2.19.0...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Permanent link">#</a></h2>
+<h2 id="unreleased"><a href="https://github.com/shelkesays/safelint/compare/v2.20.0...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Permanent link">#</a></h2>
+<h2 id="2200-2026-12-30"><a href="https://github.com/shelkesays/safelint/compare/v2.19.0...v2.20.0">2.20.0</a> - 2026-12-30<a class="headerlink" href="#2200-2026-12-30" title="Permanent link">#</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">#</a></h3>
 <ul>
 <li><strong>The GitHub Action comments on the pull request, without churning the comments (#230, phase 2).</strong> With the new default <code>comments: errors</code> the action keeps one summary comment on the conversation (the job summary's table, each location linked to its line in the head commit) and one review comment on the line of each error; warnings stay in the summary. The summary comment is only created once a run has something to report, so a pull request that is clean from the start gets none. New inputs: <code>comments</code> (<code>errors</code> or <code>none</code>), <code>max-comments</code> (default 50) and <code>github-token</code> (default the job's <code>GITHUB_TOKEN</code>). Commenting needs <code>pull-requests: write</code>; without it the action posts a notice and carries on, and commenting never changes the job's result.</li>
