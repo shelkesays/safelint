@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The GitHub Action comments on files the base branch renamed (#308).** When the base branch renamed a file after the pull request branched, the merge checkout has the new name and the pull request's head the old one. Since 2.20.0 such a finding got no review comment and no summary link. The action now follows the rename between the checkout and the head, comments and links under the head's name, and carries the line across the rename the same way it does for a file the base edited. A file the head does not have at all still gets neither. When the head commit cannot be fetched, the summary now links nothing instead of linking names it could not check; review comments go on the file, as before. No version bump: this touches no `src/`.
+
 ## [2.20.0] - 2026-12-30
 
 ### Added

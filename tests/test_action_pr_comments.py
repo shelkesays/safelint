@@ -619,20 +619,59 @@ def test_summary_comment_shows_the_head_line_it_links_to(project: _Project) -> N
     assert "<code>old.py:80</code>" in action.summary_html(report)
 
 
-def test_a_file_the_base_renamed_gets_no_review_comment_and_no_link(project: _Project) -> None:
-    # The base renames old.py to renamed.py after the pull request branched, so
-    # the merge commit has renamed.py while the pull request's head has old.py.
+def _rename_in_base(project: _Project, *, edit: bool = False) -> Any:
+    """Rename old.py to renamed.py on the base after the pull request branched, and merge.
+
+    The merge commit then has renamed.py while the pull request's head has
+    old.py. With *edit*, the base also adds two lines at the top, so the lines
+    differ between the two names as well.
+    """
     _git(project.root, "checkout", "-q", "-b", "renamed-base", project.base)
     _git(project.root, "mv", "old.py", "renamed.py")
+    if edit:
+        _write(project.root, "renamed.py", "# one\n# two\n" + (project.root / "renamed.py").read_text(encoding="utf-8"))
+        _git(project.root, "add", "renamed.py")
     _commit(project.root, "base renames")
     _git(project.root, "merge", "-q", "--no-ff", "feature", "-m", "merge again")
-    layout = action.Layout(project.repo, {"renamed.py": "renamed.py", "old.py": "old.py"}, lambda _shown: [(78, 81)], project.head)
-    assert (layout.in_head("renamed.py"), layout.in_head("old.py")) == (False, True)
-    report = action.Report(fail_on="error", findings=[_finding(path="renamed.py", lineno=78)])
-    assert action.placements(report, layout) == []
+    return action.Layout(project.repo, {"renamed.py": "renamed.py"}, lambda _shown: [(78, 81)], project.head)
+
+
+def test_a_file_the_base_renamed_is_commented_on_under_its_head_name(project: _Project) -> None:
+    layout = _rename_in_base(project)
+    assert layout.head_name("renamed.py") == "old.py"
+    report = action.Report(fail_on="error", findings=[_finding(path="renamed.py", lineno=78, end_lineno=81)])
+    assert [(placement.path, placement.shown, placement.line) for placement in action.placements(report, layout)] == [("old.py", "renamed.py", 78)]
     body = action.summary_comment(report, layout, _context())
-    assert "<code>renamed.py:78</code>" in body
-    assert "renamed.py#L" not in body
+    assert '<a href="https://example.test/o/r/blob/abc123/old.py#L78"><code>renamed.py:78</code></a>' in body
+
+
+def test_a_line_is_carried_across_a_rename_that_also_moved_it(project: _Project) -> None:
+    layout = _rename_in_base(project, edit=True)
+    assert layout.to_head("renamed.py", 80) == 78
+    assert layout.to_head("renamed.py", 1) is None
+
+
+def test_a_file_the_head_does_not_have_gets_no_comment_or_link(project: _Project) -> None:
+    layout = _rename_in_base(project)
+    assert layout.head_name("nowhere.py") is None
+    report = action.Report(fail_on="error", findings=[_finding(path="nowhere.py", lineno=3)])
+    layout.names = {"nowhere.py": "nowhere.py"}
+    assert action.placements(report, layout) == []
+    assert "nowhere.py#L" not in action.summary_comment(report, layout, _context())
+
+
+def test_rename_pairs_is_empty_when_git_cannot_compare(project: _Project) -> None:
+    assert action.rename_pairs(project.repo, "HEAD", "f" * 40) == {}
+
+
+def test_nothing_is_linked_when_the_head_cannot_be_read(project: _Project) -> None:
+    """No name can be checked, so a link could name a file the head lacks (#308)."""
+    layout = _layout(project, "f" * 40)
+    report = action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=78, end_lineno=81)])
+    assert layout.link_name("old.py") is None
+    assert "<a href" not in action.summary_comment(report, layout, _context())
+    # A review comment still goes on the file; GitHub checks the path itself.
+    assert [(placement.path, placement.line) for placement in action.placements(report, layout)] == [("old.py", None)]
 
 
 def test_layout_without_the_head_commit_places_nothing_on_a_line(project: _Project) -> None:
