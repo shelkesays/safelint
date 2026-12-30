@@ -107,13 +107,18 @@ def _git(*args: str) -> str | None:
         return None
 
 
-def _is_ancestor(older: str, newer: str) -> bool:
-    """Return True when *older* is reachable from *newer*."""
+def _is_ancestor(older: str, newer: str) -> bool | None:
+    """Return whether *older* is reachable from *newer*, or None when git cannot say.
+
+    ``merge-base --is-ancestor`` exits 1 for "no" and anything else for an
+    error, and an error must not read as "no": that would send the check on
+    to the tag test and let it pass without ever looking at main.
+    """
     try:
         done = subprocess.run(["git", "merge-base", "--is-ancestor", older, newer], capture_output=True, check=False)  # noqa: S603, S607 - argv list, no shell
     except OSError:
-        return False
-    return done.returncode == 0
+        return None
+    return {0: True, 1: False}.get(done.returncode)
 
 
 def _read_release_version(path: Path) -> str | None:
@@ -122,6 +127,14 @@ def _read_release_version(path: Path) -> str | None:
         return version_from_toml(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def _reason_to_refuse(development: str, release: str, dev_tip: str) -> str | None:
+    """Return why the sync would refuse to reset *dev_tip*, at *development*, after *release*, or None."""
+    reason = refusal(development, release)
+    if reason is None and _git("rev-list", "-n", "1", f"v{development}") != dev_tip:
+        reason = f"development's tip is not the commit published as v{development}, so it has moved since that prerelease (or it was never published)"
+    return reason
 
 
 def _report(reason: str, dev_tip: str) -> None:
@@ -143,11 +156,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     dev_tip = _git("rev-parse", f"{args.development_ref}^{{commit}}")
+    main_tip = _git("rev-parse", f"{args.main_ref}^{{commit}}")
     release = _read_release_version(Path(args.pyproject))
-    if dev_tip is None or release is None:
-        print("cannot tell: could not read development's tip or the release version", file=sys.stderr)
+    if dev_tip is None or main_tip is None or release is None:
+        print("cannot tell: could not read development's tip, main's tip or the release version", file=sys.stderr)
         return _EXIT_CANNOT_TELL
-    if _is_ancestor(dev_tip, args.main_ref):
+    contained = _is_ancestor(dev_tip, main_tip)
+    if contained is None:
+        print("cannot tell: git could not compare development with main", file=sys.stderr)
+        return _EXIT_CANNOT_TELL
+    if contained:
         print("development is already contained in main; the sync will reset it")
         return _EXIT_OK
 
@@ -155,9 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     if development is None:
         print(f"cannot tell: could not read the version at development {dev_tip[:12]}", file=sys.stderr)
         return _EXIT_CANNOT_TELL
-    reason = refusal(development, release)
-    if reason is None and _git("rev-list", "-n", "1", f"v{development}") != dev_tip:
-        reason = f"development's tip is not the commit published as v{development}, so it has moved since that prerelease (or it was never published)"
+    reason = _reason_to_refuse(development, release, dev_tip)
     if reason is not None:
         _report(reason, dev_tip)
         return _EXIT_REFUSED

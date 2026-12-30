@@ -146,6 +146,30 @@ def test_a_missing_ref_cannot_tell(repo: Path) -> None:
     assert status == 2
 
 
+def test_a_missing_main_ref_cannot_tell_even_with_a_published_rc(repo: Path) -> None:
+    """An unreadable main must not fall through to the tag test and pass."""
+    _work_on_development(repo, "2.20.0rc1", publish=True)
+    _cut_release(repo, "2.20.0")
+    cwd = Path.cwd()
+    try:
+        os.chdir(repo)
+        status = _SCRIPT.main(["--development-ref", "development", "--main-ref", "no-such-branch"])
+    finally:
+        os.chdir(cwd)
+
+    assert status == 2
+
+
+def test_a_git_error_comparing_the_tips_cannot_tell(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only exit 1 means "not an ancestor"; any other failure is "cannot tell"."""
+
+    def fail(*_args: object, **_kwargs: object) -> object:
+        raise OSError
+
+    monkeypatch.setattr(_SCRIPT.subprocess, "run", fail)
+    assert _SCRIPT._is_ancestor("a", "b") is None
+
+
 def test_an_unreadable_development_version_cannot_tell(repo: Path) -> None:
     """Development's pyproject without a version cannot be judged."""
     _git(repo, "switch", "-q", "development")
