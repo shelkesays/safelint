@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-30
+
 ### Added
 
 - **The GitHub Action comments on the pull request, without churning the comments (#230, phase 2).** With the new default `comments: errors` the action keeps one summary comment on the conversation (the job summary's table, each location linked to its line in the head commit) and one review comment on the line of each error; warnings stay in the summary. The summary comment is only created once a run has something to report, so a pull request that is clean from the start gets none. New inputs: `comments` (`errors` or `none`), `max-comments` (default 50) and `github-token` (default the job's `GITHUB_TOKEN`). Commenting needs `pull-requests: write`; without it the action posts a notice and carries on, and commenting never changes the job's result.
@@ -1997,7 +1999,8 @@ This release adds the foundations needed by editor integrations and the upcoming
 - Pre-commit hook integration.
 - `--mode=ci` and `--fail-on` CLI flags.
 
-[Unreleased]: https://github.com/shelkesays/safelint/compare/v2.19.0...HEAD
+[Unreleased]: https://github.com/shelkesays/safelint/compare/v2.20.0...HEAD
+[2.20.0]: https://github.com/shelkesays/safelint/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/shelkesays/safelint/compare/v2.18.1...v2.19.0
 [2.18.1]: https://github.com/shelkesays/safelint/compare/v2.18.0...v2.18.1
 [2.18.0]: https://github.com/shelkesays/safelint/compare/v2.17.2...v2.18.0
