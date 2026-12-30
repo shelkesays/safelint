@@ -748,25 +748,39 @@ class Layout:
     head_present: bool | None = None
     checkout: str | None = None
     in_head_cache: dict[str, bool] = field(default_factory=dict)
+    renames: dict[str, str] | None = None
 
-    def in_head(self, path: str) -> bool:
-        """Whether *path* exists in the pull request's head, so a comment or link can name it there.
-
-        A file the base branch renamed has its new name in the merge checkout
-        but its old one in the head. Unknown (no head commit to look in) counts
-        as present, as before.
-        """
+    def head_readable(self) -> bool | None:
+        """Whether the pull request's head commit can be read; ``None`` when the checkout is the head itself."""
         if self.checkout is None:
             self.checkout = commit_sha(self.repo, "HEAD") or ""
         if not self.head_sha or self.head_sha == self.checkout:
-            return True
+            return None
         if self.head_present is None:
             self.head_present = ensure_commit(self.repo, self.head_sha)
-        if not self.head_present:
-            return True
+        return self.head_present
+
+    def head_name(self, path: str) -> str | None:
+        """Return *path*'s name in the pull request's head, or ``None`` when the head has no such file.
+
+        A file the base branch renamed has its new name in the merge checkout
+        and its old one in the head, so the rename is followed back. When the
+        head cannot be read the name is taken as it is, unchecked: GitHub
+        refuses a review comment on a path the head lacks, and that is counted.
+        """
+        if not self.head_readable():
+            return path
         if path not in self.in_head_cache:
             self.in_head_cache[path] = git(self.repo, ["cat-file", "-e", f"{self.head_sha}:{path}"]).returncode == 0
-        return self.in_head_cache[path]
+        if self.in_head_cache[path]:
+            return path
+        if self.renames is None:
+            self.renames = rename_pairs(self.repo, "HEAD", self.head_sha)
+        return self.renames.get(path)
+
+    def link_name(self, path: str) -> str | None:
+        """Return *path*'s name in the head for a link, or ``None`` when the head cannot be read to check it."""
+        return None if self.head_readable() is False else self.head_name(path)
 
     def to_head(self, path: str, line: int) -> int | None:
         """Return where *line* of *path* in the checkout is in the pull request's head, or ``None``.
@@ -776,17 +790,24 @@ class Layout:
         branch changed the same file, so the line is carried across the diff
         between the two. A line inside a hunk of that diff has no counterpart.
         """
-        if self.checkout is None:
-            self.checkout = commit_sha(self.repo, "HEAD") or ""
-        if not self.head_sha or self.head_sha == self.checkout:
+        readable = self.head_readable()
+        if readable is None:
             return line
-        if self.head_present is None:
-            self.head_present = ensure_commit(self.repo, self.head_sha)
-        if not self.head_present:
+        if not readable:
             return None
         if path not in self.hunks:
-            self.hunks[path] = diff_hunks(self.repo, "HEAD", self.head_sha, path)
+            self.hunks[path] = diff_hunks(self.repo, "HEAD", self.head_sha, path, self.head_name(path))
         return translate_line(line, self.hunks[path])
+
+
+def rename_pairs(repo: Repo, old: str, new: str) -> dict[str, str]:
+    """Return the files renamed between *old* and *new*, as ``{name in old: name in new}``."""
+    proc = git(repo, ["diff", "--name-status", "-z", "-M", "--diff-filter=R", "--no-color", "--no-ext-diff", "--no-relative", old, new, "--"])
+    if proc.returncode != 0:
+        return {}
+    parts = [os.fsdecode(part) for part in proc.stdout.split(b"\0") if part]
+    # With only renames listed, every entry is a status and two names.
+    return {parts[index + 1]: parts[index + 2] for index in range(0, len(parts) - 2, 3)}
 
 
 def ensure_commit(repo: Repo, sha: str) -> bool:
@@ -799,10 +820,17 @@ def ensure_commit(repo: Repo, sha: str) -> bool:
     return commit_sha(repo, sha) is not None
 
 
-def diff_hunks(repo: Repo, old: str, new: str, path: str) -> list[tuple[int, int, int]]:
-    """Return the hunks of *path* between *old* and *new* as ``(old start, old length, new length)``."""
+def diff_hunks(repo: Repo, old: str, new: str, path: str, new_path: str | None = None) -> list[tuple[int, int, int]]:
+    """Return the hunks of *path* between *old* and *new* as ``(old start, old length, new length)``.
+
+    *new_path* is the file's name in *new* when it differs (a rename), and the
+    two versions are then compared as blobs.
+    """
     flags = ["--unified=0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "--text"]
-    patch = git_text(repo, ["--literal-pathspecs", "diff", *flags, old, new, "--", path])
+    if new_path is not None and new_path != path:
+        patch = git_text(repo, ["diff", *flags, f"{old}:{path}", f"{new}:{new_path}"])
+    else:
+        patch = git_text(repo, ["--literal-pathspecs", "diff", *flags, old, new, "--", path])
     hunks = []
     for match in re.finditer(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@", patch, flags=re.MULTILINE):
         old_length = 1 if match.group(2) is None else int(match.group(2))
@@ -845,19 +873,21 @@ def anchor_line(finding: Finding, ranges: Sequence[tuple[int, int]]) -> int | No
 def placements(report: Report, layout: Layout) -> list[pr_comments.Placement]:
     """Return where each error's review comment belongs.
 
-    A file whose name cannot be sent to the API (it is not UTF-8), or that
-    has another name in the pull request's head (the base branch renamed it),
-    gets no review comment; it is still in the summary.
+    A file the base branch renamed is commented on under its name in the
+    pull request's head. A file whose name cannot be sent to the API (it is
+    not UTF-8), or that the head does not have, gets no review comment; it is
+    still in the summary.
     """
     errors = [finding for finding in report.findings if finding.severity == Severity.ERROR]
     found = []
     for finding, key in zip(errors, pr_comments.finding_keys(errors), strict=True):
         path = layout.names.get(finding.path)
-        if path is None or not _utf8(path) or not layout.in_head(path):
+        head_path = None if path is None else layout.head_name(path)
+        if path is None or head_path is None or not _utf8(head_path):
             continue
         line = anchor_line(finding, layout.lookup(finding.path))
         head_line = None if line is None else layout.to_head(path, line)
-        found.append(pr_comments.Placement(key, path, finding.path, head_line, f"{finding.code} {finding.rule}".strip(), finding.message))
+        found.append(pr_comments.Placement(key, head_path, finding.path, head_line, f"{finding.code} {finding.rule}".strip(), finding.message))
     return found
 
 
@@ -937,15 +967,19 @@ def comment_context(inputs: Inputs, env: Mapping[str, str], token: str) -> tuple
 def summary_comment(report: Report, layout: Layout, context: pr_comments.Context) -> str:
     """Return the summary comment's body, each location linked to its line in the head commit.
 
-    The rows are cut down until the body fits GitHub's limit on a comment.
+    A file the base branch renamed is linked under its name in the head. When
+    the head commit cannot be read, nothing is linked, since no name can be
+    checked. The rows are cut down until the body fits GitHub's limit on a
+    comment.
     """
 
     def link(finding: Finding) -> tuple[str, int | None] | None:
         path = layout.names.get(finding.path)
-        if path is None or not _utf8(path) or not layout.in_head(path):
+        head_path = None if path is None else layout.link_name(path)
+        if path is None or head_path is None or not _utf8(head_path):
             return None
         line = layout.to_head(path, finding.lineno) if finding.lineno >= 1 else None
-        return pr_comments.blob_link(context, path, line), line
+        return pr_comments.blob_link(context, head_path, line), line
 
     body = ""
     for row_cap in (200, 50, 10, 0):
