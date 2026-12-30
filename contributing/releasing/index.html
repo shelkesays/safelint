@@ -2548,8 +2548,10 @@ when <strong>all</strong> of these hold, otherwise it skips:</p>
 <code>development</code>, is a safe no-op.</p>
 <h2 id="the-workflows-and-helpers">The workflows and helpers<a class="headerlink" href="#the-workflows-and-helpers" title="Permanent link">#</a></h2>
 <ul>
-<li><code>.github/workflows/publish.yml</code> - the branch-triggered release (gate -&gt; build
-  -&gt; publish -&gt; github-release). Its filename is kept as <code>publish.yml</code> so the
+<li><code>.github/workflows/publish.yml</code> - the branch-triggered release (gate -&gt; tag -&gt;
+  build -&gt; publish -&gt; github-release). Only <code>tag</code> and <code>github-release</code> hold a
+  write token; <code>build</code>, the job that runs the build backend, has read access
+  and no secret. Its filename is kept as <code>publish.yml</code> so the
   PyPI Trusted-Publishing trust is unchanged.</li>
 <li><code>.github/workflows/sync-development.yml</code> - resets <code>development</code> to <code>main</code> after
   each <code>main</code> push (reset-if-safe: only when <code>development</code> has no commits <code>main</code>
@@ -2579,7 +2581,7 @@ when <strong>all</strong> of these hold, otherwise it skips:</p>
 <li><strong><code>pypi</code> environment</strong> - with a required-reviewer protection rule (the final
   release gate).</li>
 <li><strong><code>pypi-rc</code> environment</strong> - no protection rule (hands-off RC publishing). The
-  <code>build</code> job also declares it on the RC path, as the no-gate counterpart to
+  <code>tag</code> job also declares it on the RC path, as the no-gate counterpart to
   <code>release-write</code>: RCs push only a tag, which the run's own token can do, so no
   long-lived credential is exposed to them.</li>
 <li><strong>PyPI Trusted Publishing</strong> - the trusted-publisher entry (or entries) must
@@ -2594,8 +2596,26 @@ when <strong>all</strong> of these hold, otherwise it skips:</p>
 success. For example, if the tag and PyPI upload succeeded but <code>github-release</code>
 failed, the tag and PyPI release are already live - create the GitHub release
 manually for that tag (<code>gh release create vX.Y.Z --notes-file &lt;notes&gt;
-[--prerelease]</code>) and fix the workflow, rather than re-running (the gate would
-skip a re-run because the tag now exists).</p>
+[--prerelease]</code>) and fix the workflow, rather than pushing again (the gate
+skips any new run because the tag now exists).</p>
+<p>A failed <code>build</code> or <code>publish</code> can be retried with "Re-run failed jobs" on the
+same run: <code>build</code> checks out the commit the <code>tag</code> job already tagged, so it does
+not try to create the tag a second time, and its artifact uploads replace any
+left by the failed attempt. It also checks that the tag still names
+that commit, and stops if the tag was moved in between.</p>
+<p>A re-run of <code>publish</code> uploads both files again, and PyPI refuses a file it
+already has. So if an upload stopped half way, with PyPI holding the wheel but
+not the sdist (or the other way round), re-running fails every time and
+<code>github-release</code>, which waits on <code>publish</code>, never runs. To recover:</p>
+<ol>
+<li>Download the <code>dist</code> artifact from the failed run, which holds the exact files
+   that were built.</li>
+<li>Upload only the missing one. Create an API token on PyPI scoped to the
+   <code>safelint</code> project, run <code>uv publish --token &lt;token&gt; dist/&lt;missing file&gt;</code>,
+   and delete the token straight away. PyPI never lets a file be replaced, so
+   the file already there stays as it is.</li>
+<li>Create the GitHub release by hand, as above.</li>
+</ol>
 
 
 

@@ -1193,6 +1193,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#comments-on-the-pull-request" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Comments on the pull request
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Comments on the pull request">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#posting-under-your-own-github-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Posting under your own GitHub App
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#inputs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2382,6 +2410,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#comments-on-the-pull-request" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Comments on the pull request
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Comments on the pull request">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#posting-under-your-own-github-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Posting under your own GitHub App
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#inputs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2492,17 +2548,18 @@
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="nt">permissions</span><span class="p">:</span>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">  </span><span class="nt">contents</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">read</span>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="nt">jobs</span><span class="p">:</span>
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="w">  </span><span class="nt">safelint</span><span class="p">:</span>
-<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
-<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v7</span>
-<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">shelkesays/safelint@v2</span>
-<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="w">        </span><span class="nt">with</span><span class="p">:</span>
-<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="w">          </span><span class="nt">fail-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">error</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">  </span><span class="nt">pull-requests</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">write</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="nt">jobs</span><span class="p">:</span>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="w">  </span><span class="nt">safelint</span><span class="p">:</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v7</span>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">shelkesays/safelint@v2</span>
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a><span class="w">          </span><span class="nt">fail-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">error</span>
 </code></pre></div>
-<p>That is the whole setup. A default one-commit checkout is enough: the action fetches the single base commit it needs by itself.</p>
+<p>That is the whole setup. <code>pull-requests: write</code> is only for the comments; leave it out and the action annotates and summarises without posting anything. A default one-commit checkout is enough: the action fetches the single base commit it needs by itself.</p>
 <h2 id="what-it-reports">What it reports<a class="headerlink" href="#what-it-reports" title="Permanent link">#</a></h2>
 <p>The action runs SafeLint over the files the pull request touches and keeps a finding only when the change is responsible for it:</p>
 <table>
@@ -2532,17 +2589,57 @@
 </tbody>
 </table>
 <p>The same code in a repository that has never been clean therefore produces no noise on an unrelated pull request, while a pull request cannot add a new finding unnoticed.</p>
-<p>Results go to two places:</p>
+<p>Results go to four places:</p>
 <ul>
 <li><strong>Workflow annotations</strong> on the lines, visible in the <em>Files changed</em> tab and on the run page.</li>
 <li><strong>The job summary</strong>, a table of every reported finding with its location, rule, severity and message.</li>
+<li><strong>One summary comment</strong> on the pull request with the same table, each location linked to its line. See <a href="#comments-on-the-pull-request">Comments on the pull request</a>.</li>
+<li><strong>A review comment on the line of each error.</strong> Warnings stay in the summary, so the pull request is not flooded.</li>
 </ul>
-<p>No comment of any kind is posted on the pull request, so the action needs no write permission: <code>contents: read</code> is enough.</p>
 <p>GitHub displays at most 10 error and 10 warning annotations per step. The job summary is not limited that way and always lists every finding (up to 200 rows).</p>
 <h3 id="files-that-could-not-be-analysed">Files that could not be analysed<a class="headerlink" href="#files-that-could-not-be-analysed" title="Permanent link">#</a></h3>
 <p>A file SafeLint reached but could not parse or read has had <strong>no rule run against it</strong>. The action reports each one as a warning annotation on the file and lists it in the summary, rather than letting it pass as clean. Naming the files needs SafeLint 2.19.0 or later; with an older <code>safelint-version</code> the action still warns, with a count only.</p>
 <p>With a <code>safelint-version</code> older than 2.19.0, the same warning covers a changed file whose name has a control character, a double quote or a backslash in it. Git quotes such a name when it lists changes, those releases cannot find the file from the quoted form, and so nothing lints it. Names outside ASCII (<code>naïve.py</code>) are linted on every version: the action turns that part of git's quoting off for the run. From 2.19.0 on SafeLint reads the names exactly and no file is lost this way.</p>
 <p>A skipped file does not fail the job on its own account.</p>
+<h2 id="comments-on-the-pull-request">Comments on the pull request<a class="headerlink" href="#comments-on-the-pull-request" title="Permanent link">#</a></h2>
+<p>With the default <code>comments: errors</code> the action keeps two kinds of comment, and keeps them <strong>up to date rather than reposting them</strong>:</p>
+<ul>
+<li><strong>The summary comment</strong> is created the first time a run has something to report, and edited in place on every run after that, including the one where everything is fixed. A pull request that is clean from the start gets no comment at all.</li>
+<li><strong>A review comment per error</strong>, on the line. The first new line inside the finding's span is used, since GitHub only takes a comment on a line of the diff: a function that grew past the length limit is reported at its <code>def</code>, which the pull request may not have touched. A finding with no line in the diff (<code>test_coupling</code>, say) is commented on the file.</li>
+</ul>
+<p>Each review comment carries a hidden key made from the file, the rule, and the message with its numbers taken out (<code>Function "load" is N lines</code>), plus its place among the findings that share all three. It does not include the line number or the text of the line. So when a push moves the finding, edits the line it is on, or changes the count in its message, the action <strong>edits the existing comment</strong> instead of deleting it and posting a new one. Editing notifies nobody. A comment whose finding moved, or that GitHub marked outdated, says where the finding is now and links to it. Once the finding is fixed its comment is deleted.</p>
+<p>A few rules keep this safe on a busy pull request:</p>
+<ul>
+<li>The action only ever edits or deletes a comment written by its own login (<code>github-actions[bot]</code>, or your app's, below) that <strong>starts</strong> with its marker for this job. Somebody quoting a marker in their own comment, or the comments of a second safelint job on the same pull request, are left alone. Jobs are told apart by workflow file, job id and <code>path</code>.</li>
+<li>At most <code>max-comments</code> review comments are kept (50 by default). An error that already has a comment keeps it whatever the cap, so a new error never pushes an old comment out; errors over the cap are counted in the log. The summary lists them along with everything else, up to 200 rows (fewer if the comment would pass GitHub's size limit, in which case it says how many it left out); the job's annotations always have every finding.</li>
+<li><strong>A pull request from a fork, or a run Dependabot triggered</strong>, gets a read-only token from GitHub. The action does not try to comment there; it annotates and summarises as usual and says why in a notice.</li>
+<li>If the token cannot write (no <code>pull-requests: write</code>), the action says so in a notice and carries on. Commenting never changes the job's result: only the findings do.</li>
+<li><strong>A run that finishes after a newer push</strong> leaves the comments alone: the action checks that the pull request's head is still the commit it linted after reading the comments and again before the review comments, so an older run does not put back findings a newer one cleared. The check and the writes cannot be one step, so a push landing in the seconds the writes take can still be overwritten; the run for that push then puts it right. To avoid overlapping runs altogether, give the job a <code>concurrency</code> group per pull request with <code>cancel-in-progress: true</code>.</li>
+<li>The conversation and the review comments are both read before any comment is changed. If they cannot all be read (more than 3000 on the pull request, or a reply that is cut short), the action changes nothing and says so in a warning, rather than act on a partial list.</li>
+<li>A finding in a file the base branch renamed gets no review comment, since the file has its old name in the pull request's head; it is in the summary, without a link. A comment GitHub will take neither on the line nor on the file is counted in the log and does not stop the others.</li>
+</ul>
+<p>The token is <code>github-token</code>, which defaults to the job's own <code>GITHUB_TOKEN</code>. It is taken out of the environment before git or SafeLint run, so neither of them, nor the installer that fetches SafeLint, ever sees it.</p>
+<p>Review comments name lines of the pull request's head commit, while the job runs on GitHub's merge commit. When the base branch changed a file the pull request also changed, the lines of that file differ between the two, so the action fetches the head commit (at depth 1 in a shallow checkout) and carries each line across. A line it cannot carry across gets a comment on the file instead.</p>
+<h3 id="posting-under-your-own-github-app">Posting under your own GitHub App<a class="headerlink" href="#posting-under-your-own-github-app" title="Permanent link">#</a></h3>
+<p>With the job's <code>GITHUB_TOKEN</code> the comments appear as <code>github-actions[bot]</code>. To have them appear under your own name and avatar, create a GitHub App for your organisation and give the action its credentials. The action hands them to <a href="https://github.com/actions/create-github-app-token"><code>actions/create-github-app-token</code></a>, which creates a token for this one repository with the two permissions below and revokes it when the job ends. SafeLint never sees the key.</p>
+<ol>
+<li><strong>Create the app.</strong> In the organisation's settings, open <em>Developer settings</em>, then <em>GitHub Apps</em>, then <em>New GitHub App</em> (for a personal account it is the same path under your own settings). The app's name and logo are what the comments will show. Any homepage URL will do. Untick <em>Active</em> under <em>Webhook</em>: the app receives nothing.</li>
+<li><strong>Give it two repository permissions</strong>: <em>Pull requests</em> set to <em>Read and write</em>, and <em>Contents</em> set to <em>Read-only</em>. <em>Metadata</em> is added as read-only on its own. Leave everything else at <em>No access</em>, and choose <em>Only on this account</em> for where it can be installed.</li>
+<li><strong>Note the Client ID and generate a private key</strong> on the app's page. The key downloads as a <code>.pem</code> file.</li>
+<li><strong>Install the app</strong> (<em>Install App</em> on the app's page) on the repositories the action runs in.</li>
+<li><strong>Store the credentials</strong>: the Client ID as a variable such as <code>SAFELINT_APP_ID</code>, and the whole <code>.pem</code> file as a secret such as <code>SAFELINT_APP_KEY</code>, at the organisation or the repository level.</li>
+</ol>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">shelkesays/safelint@v2</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">with</span><span class="p">:</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="nt">app-id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${{ vars.SAFELINT_APP_ID }}</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="nt">private-key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${{ secrets.SAFELINT_APP_KEY }}</span>
+</code></pre></div>
+<p><code>app-id</code> also takes the app's numeric ID, from the same page. The job itself no longer needs <code>pull-requests: write</code>, since the app's token carries it, but keeping it means comments still post if the app's token cannot be created.</p>
+<ul>
+<li><strong>If only one of the two is given, or no token can be created</strong> (the app is not installed on the repository, or the key is wrong), the action warns and posts with <code>github-token</code> as before. It never fails the job over it.</li>
+<li><strong>Pull requests from forks and runs Dependabot triggered get no secrets</strong>, so the key is empty there and the action does not comment, as with the default token.</li>
+<li><strong>Moving to the app replaces the earlier comments once.</strong> Comments the action posted as <code>github-actions[bot]</code> cannot be edited by the app, so on the first run with the app they are recognised by their marker, deleted, and posted again under the app: one round of notifications. If GitHub refuses a deletion, the action warns and that comment has to be removed by hand. Going back from the app to <code>github-token</code> works the other way only in part: the app's comments are left where they are.</li>
+</ul>
 <h2 id="inputs">Inputs<a class="headerlink" href="#inputs" title="Permanent link">#</a></h2>
 <p>Every input is optional.</p>
 <table>
@@ -2584,34 +2681,59 @@
 <td>latest stable</td>
 <td>Exact SafeLint version to install from PyPI, such as <code>2.19.0</code>. Pin it when the job has to be reproducible. Left empty, each run asks PyPI for the latest release, including on a runner that keeps uv's cache between jobs.</td>
 </tr>
+<tr>
+<td><code>comments</code></td>
+<td><code>errors</code></td>
+<td><code>errors</code> keeps the summary comment and a review comment per error, as described in <a href="#comments-on-the-pull-request">Comments on the pull request</a>. <code>none</code> posts nothing and leaves any earlier comments as they are.</td>
+</tr>
+<tr>
+<td><code>max-comments</code></td>
+<td><code>50</code></td>
+<td>Most review comments to keep, from 0 to 1000. An error that already has a comment keeps it whatever this says.</td>
+</tr>
+<tr>
+<td><code>github-token</code></td>
+<td>the job's <code>GITHUB_TOKEN</code></td>
+<td>Token the comments are posted with. It needs <code>pull-requests: write</code>. A personal access token works too, and the comments are posted as its account. For an app, use <code>app-id</code> and <code>private-key</code> instead: the action cannot tell which account an app token made elsewhere posts as, so it does not comment with one. Not used when the app's token below can be created.</td>
+</tr>
+<tr>
+<td><code>app-id</code></td>
+<td>none</td>
+<td>Client ID (or numeric ID) of your own GitHub App, to post the comments under its name. Given with <code>private-key</code>; see <a href="#posting-under-your-own-github-app">Posting under your own GitHub App</a>.</td>
+</tr>
+<tr>
+<td><code>private-key</code></td>
+<td>none</td>
+<td>The app's private key, from a secret.</td>
+</tr>
 </tbody>
 </table>
 <p>The job fails (exit status 1) only when a <em>reported</em> finding meets <code>fail-on</code>. Findings on lines the pull request did not touch never fail it.</p>
 <h2 id="how-the-base-is-chosen">How the base is chosen<a class="headerlink" href="#how-the-base-is-chosen" title="Permanent link">#</a></h2>
 <p>On a <code>pull_request</code> event GitHub checks out a merge commit of the pull request into its base. The action compares against that merge commit's <strong>first parent</strong>, which is the base the merge was computed against. The base sha in the event payload can be older than that when the base branch has moved, and comparing against it would attribute other people's merged work to the pull request.</p>
 <p>If the workflow checks out something else (the pull request's head commit, say), the action computes the merge base with git and needs the history to do it:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v7</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">with</span><span class="p">:</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="nt">ref</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${{ github.event.pull_request.head.sha }}</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="nt">fetch-depth</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v7</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">with</span><span class="p">:</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">ref</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${{ github.event.pull_request.head.sha }}</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">    </span><span class="nt">fetch-depth</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
 </code></pre></div>
 <p>When the merge base cannot be computed from the history in the checkout, the action stops with an error that says so, rather than guessing.</p>
 <h2 id="running-outside-a-pull-request">Running outside a pull request<a class="headerlink" href="#running-outside-a-pull-request" title="Permanent link">#</a></h2>
 <p>Set <code>base</code> explicitly. For example, to lint what a push added on top of the default branch:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">on</span><span class="p">:</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">push</span><span class="p">:</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">branches-ignore</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">main</span><span class="p p-Indicator">]</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="nt">jobs</span><span class="p">:</span>
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">  </span><span class="nt">safelint</span><span class="p">:</span>
-<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
-<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
-<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v7</span>
-<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">        </span><span class="nt">with</span><span class="p">:</span>
-<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">          </span><span class="nt">fetch-depth</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
-<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">shelkesays/safelint@v2</span>
-<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="w">        </span><span class="nt">with</span><span class="p">:</span>
-<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="w">          </span><span class="nt">base</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">origin/main</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">on</span><span class="p">:</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">push</span><span class="p">:</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="nt">branches-ignore</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">main</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="nt">jobs</span><span class="p">:</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">  </span><span class="nt">safelint</span><span class="p">:</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ubuntu-latest</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">    </span><span class="nt">steps</span><span class="p">:</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">actions/checkout@v7</span>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="w">          </span><span class="nt">fetch-depth</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0</span>
+<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">shelkesays/safelint@v2</span>
+<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="w">        </span><span class="nt">with</span><span class="p">:</span>
+<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="w">          </span><span class="nt">base</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">origin/main</span>
 </code></pre></div>
 <h2 id="versions-the-action-and-the-linter-are-separate">Versions: the action and the linter are separate<a class="headerlink" href="#versions-the-action-and-the-linter-are-separate" title="Permanent link">#</a></h2>
 <p><code>shelkesays/safelint@v2</code> selects the <strong>action</strong>: the small amount of logic that works out what changed and reports it. <code>v2</code> is a floating tag that follows the 2.x line.</p>
@@ -2623,7 +2745,7 @@
 <li>The action's own script is started from the runner's temporary directory, not from the checkout, so a <code>.venv</code> committed in the pull request cannot become the interpreter that runs it.</li>
 <li>It installs <a href="https://docs.astral.sh/uv/">uv</a> if the job does not already have it, and uses uv to run SafeLint in an isolated environment. A uv that an earlier step set up is left as it is.</li>
 <li>While SafeLint runs, <code>HEAD</code> is soft-reset to the merge base so the change is visible as uncommitted work (that is what SafeLint's git-modified mode and <code>test_coupling</code> read). No file in the working tree is touched, and <code>HEAD</code> is put back afterwards, including when the run fails.</li>
-<li>A shallow checkout stays shallow: the one base commit is fetched at depth 1.</li>
+<li>A shallow checkout stays shallow: the one base commit is fetched at depth 1, and so is the pull request's head commit when there are review comments to place.</li>
 </ul>
 <h2 id="what-it-does-not-protect-against">What it does not protect against<a class="headerlink" href="#what-it-does-not-protect-against" title="Permanent link">#</a></h2>
 <p>The configuration is read from the pull request's own tree, like every other file. A pull request that edits <code>safelint.toml</code> to disable a rule is linted without that rule. Review changes to the configuration the way you would review a change to the workflow.</p>
