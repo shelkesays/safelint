@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A release pull request fails early when `development` could not be synced after it.** A new `Release cut` CI job, on `release/*` pull requests into `main`, runs `scripts/check_release_cut.py`. It applies the test `sync-development.yml` applies after the merge: `development` is either already in `main`, or at a prerelease of this release whose `v<version>` tag is `development`'s current tip. A rebase merge rules out the first, so 2.20.0, cut from a `development` still at 2.19.0, shipped and then left `development` unsynced until the reset was forced. The check reports that before the merge, with the fix (bump `development` to `X.Y.ZrcN` and let it publish). The sync itself is unchanged and still does not compare contents. The release guide now says so, and its final-release steps cut a `release/X.Y.Z` branch instead of opening the pull request from `development`, which merging deletes (#289). No version bump: this touches no `src/`.
+
 ## [2.20.0] - 2026-12-30
 
 ### Added

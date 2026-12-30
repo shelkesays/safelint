@@ -35,10 +35,27 @@ current `[Unreleased]` section.
 
 ## Cutting a final release
 
-1. Open a `development -> main` PR.
-2. In it, flip `project.version` to the final `X.Y.Z` (drop the `rcN` suffix).
-   Leave the CHANGELOG heading as `## [Unreleased]`.
-3. Merge.
+1. Check that `development` is at a **published** prerelease of the release,
+   `X.Y.ZrcN`, and has not moved since that prerelease's tag. If the work on
+   `development` was merged without an RC bump, bump it to `X.Y.Zrc1` first and
+   let `publish.yml` release it.
+2. Cut a `release/X.Y.Z` branch from `development` and open the PR into `main`
+   **from that branch**. Never use `development` itself as the head branch: the
+   repository deletes a merged PR's head branch, so merging it deletes
+   `development` (#289).
+3. On the release branch, flip `project.version` to the final `X.Y.Z` (drop the
+   `rcN` suffix). Leave the CHANGELOG heading as `## [Unreleased]`.
+4. Merge by rebase or squash (`main` requires a linear history).
+
+Step 1 matters because of the sync that follows. A rebase merge gives the
+release's commits new SHAs on `main`, so `sync-development.yml` can only tell
+that `development` holds nothing unshipped from its version: a prerelease of
+this release, whose tag points at `development`'s current tip. When that is
+missing, the sync refuses the reset after the release has shipped, and someone
+has to run it again with `force=true` (it keeps the old tip as an
+`archive/development-<sha>` branch). 2.20.0 was cut from a `development` still
+at 2.19.0 and needed exactly that. The `Release cut` CI job runs the same test
+on any `release/*` pull request into `main` and fails it before the merge.
 
 On merge to `main`, `publish.yml`:
 
@@ -91,6 +108,8 @@ This is why a merge that does not change the version, or a stray final version o
   lacks; otherwise it opens a tracking issue and fails, never clobbering work).
 - `scripts/changelog_section.py` - extracts a CHANGELOG section as release notes.
 - `scripts/date_changelog.py` - the final-release CHANGELOG date-stamp.
+- `scripts/check_release_cut.py` - the `Release cut` CI check that a release
+  pull request leaves `development` in a state the sync can reset.
 - `bin/sync.sh` - a local helper to fast-forward and check `main` / `development`
   before you start a feature (fast-forward-only, never discards local work).
 
