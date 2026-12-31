@@ -274,12 +274,11 @@ class ComplexityRule(BaseRule):
         max_cc: int = self.config.get("max_complexity", 10)
         lang_name = resolve_lang_name(filepath)
         function_types = _FUNCTION_TYPES_BY_LANG[lang_name]
-        branching_types = _BRANCHING_TYPES_BY_LANG[lang_name]
         violations = []
         for node in walk(tree.root_node):
             if node.type not in function_types:
                 continue
-            complexity = self._cyclomatic_complexity(node, lang_name, function_types, branching_types)
+            complexity = self.measure(filepath, node)
             if complexity > max_cc:
                 func_name = function_display_name(node, lang_name)
                 violations.append(
@@ -290,6 +289,15 @@ class ComplexityRule(BaseRule):
                     )
                 )
         return violations
+
+    def measure(self, filepath: str, node: tree_sitter.Node) -> int:
+        """Return the cyclomatic complexity of the function *node*, as ``check_file`` measures it."""
+        lang_name = resolve_lang_name(filepath)
+        return self._cyclomatic_complexity(node, lang_name, _FUNCTION_TYPES_BY_LANG[lang_name], _BRANCHING_TYPES_BY_LANG[lang_name])
+
+    def describe_metric(self, value: int) -> str:
+        """Return *value* as the message words it: ``complexity 14``."""
+        return f"complexity {value}"
 
     @staticmethod
     def _cyclomatic_complexity(

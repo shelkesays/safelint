@@ -169,13 +169,11 @@ class NestingDepthRule(BaseRule):
         max_depth: int = self.config.get("max_depth", 2)
         lang_name = resolve_lang_name(filepath)
         function_types = _FUNCTION_TYPES_BY_LANG[lang_name]
-        depth_types = _DEPTH_NODE_TYPES_BY_LANG[lang_name]
-        else_if_shape = _ELSE_IF_SHAPES_BY_LANG.get(lang_name)
         violations = []
         for node in walk(tree.root_node):
             if node.type not in function_types:
                 continue
-            depth = self._max_depth(node, function_types, depth_types, else_if_shape)
+            depth = self.measure(filepath, node)
             if depth > max_depth:
                 func_name = function_display_name(node, lang_name)
                 violations.append(
@@ -186,6 +184,15 @@ class NestingDepthRule(BaseRule):
                     )
                 )
         return violations
+
+    def measure(self, filepath: str, node: tree_sitter.Node) -> int:
+        """Return the deepest control-flow nesting in the function *node*, as ``check_file`` measures it."""
+        lang_name = resolve_lang_name(filepath)
+        return self._max_depth(node, _FUNCTION_TYPES_BY_LANG[lang_name], _DEPTH_NODE_TYPES_BY_LANG[lang_name], _ELSE_IF_SHAPES_BY_LANG.get(lang_name))
+
+    def describe_metric(self, value: int) -> str:
+        """Return *value* as the message words it: ``nesting depth 4``."""
+        return f"nesting depth {value}"
 
     @staticmethod
     def _max_depth(

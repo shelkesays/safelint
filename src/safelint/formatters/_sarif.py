@@ -203,6 +203,14 @@ def _result_for_violation(v: Violation, *, suppressed: bool) -> dict[str, Any]:
             }
         ],
     }
+    if v.baseline is not None:
+        # ``--no-worse-than``: SARIF's own ``baselineState`` says the finding
+        # was already there at the base. The level stays the rule's, so code
+        # scanning lists it at its real severity; the note says why it did
+        # not block.
+        entry["baselineState"] = "unchanged"
+        entry["message"]["text"] = f"{visible(v.message)} ({visible(v.baseline.note)})"
+        entry["properties"] = {"baseline": {"ref": visible(v.baseline.ref), "commit": v.baseline.commit, "baseValue": v.baseline.base_value, "headValue": v.baseline.head_value}}
     if suppressed:
         # SARIF "inSource" kind covers both inline ``# nosafe`` directives
         # and per-file ignore patterns - the user-controlled mechanism is

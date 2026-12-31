@@ -60,6 +60,15 @@ inputs:
       has a comment keeps it; the summary lists every finding regardless.
     required: false
     default: "50"
+  no-worse-than:
+    description: >-
+      "true" to judge each long, deep, many-argument or complex function
+      (SAFE101-104) against the same function at the merge base: one that is
+      no worse than there is reported as a notice and does not fail the job.
+      New functions, and any that got worse, are reported as usual. Needs
+      safelint 2.21.0 or later.
+    required: false
+    default: "false"
   github-token:
     description: >-
       Token the comments are posted with. Only the comment step sees it: it is
@@ -140,6 +149,7 @@ runs:
         INPUT_SAFELINT_VERSION: ${{ inputs.safelint-version }}
         INPUT_COMMENTS: ${{ inputs.comments }}
         INPUT_MAX_COMMENTS: ${{ inputs.max-comments }}
+        INPUT_NO_WORSE_THAN: ${{ inputs.no-worse-than }}
         SAFELINT_TOKEN: ${{ steps.app-token.outputs.token || inputs.github-token }}
         SAFELINT_TOKEN_IS_DEFAULT: ${{ inputs.github-token == github.token }}
         INPUT_APP_ID: ${{ inputs.app-id }}

@@ -45,7 +45,7 @@ from pathlib import Path
 import tempfile
 from typing import TYPE_CHECKING, Any
 
-from safelint.rules.base import Suggestion, TextEdit, Violation
+from safelint.rules.base import BaselineComparison, Suggestion, TextEdit, Violation
 
 
 if TYPE_CHECKING:
@@ -92,8 +92,10 @@ def _dict_to_violation(d: dict[str, Any]) -> Violation:
     suggestions = tuple(_dict_to_suggestion(s) for s in suggestions_data)
     # Build the kwargs for Violation; pop nested fields we've already
     # converted so ``Violation(**rest, suggestions=...)`` doesn't double-pass them.
-    rest = {k: v for k, v in d.items() if k != "suggestions"}
-    return Violation(**rest, suggestions=suggestions)
+    baseline_data = d.get("baseline")
+    baseline = BaselineComparison(**baseline_data) if isinstance(baseline_data, dict) else None
+    rest = {k: v for k, v in d.items() if k not in ("suggestions", "baseline")}
+    return Violation(**rest, suggestions=suggestions, baseline=baseline)
 
 
 def compute_engine_fingerprint(

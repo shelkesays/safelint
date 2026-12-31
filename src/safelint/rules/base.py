@@ -56,6 +56,28 @@ class Suggestion:
 
 
 @dataclass(frozen=True)
+class BaselineComparison:
+    """How a finding's function measured at a base revision, under ``--no-worse-than``.
+
+    Set on a size finding (SAFE101-104) whose function exists at the base
+    revision under the same file and qualified name and is no worse there
+    than now. Such a finding is reported but never blocks the run, whatever
+    ``--fail-on`` says.
+    """
+
+    ref: str
+    commit: str
+    base_value: int
+    head_value: int
+    base_text: str
+
+    @property
+    def note(self) -> str:
+        """Return the one-line explanation shown with the finding."""
+        return f"no worse than {self.ref} (was {self.base_text})"
+
+
+@dataclass(frozen=True)
 class Violation:
     """A single rule violation produced during static analysis.
 
@@ -107,6 +129,10 @@ class Violation:
     # may surface these as "Quick Fix" code actions subject to user
     # confirmation. Empty tuple = no suggestions for this violation.
     suggestions: tuple[Suggestion, ...] = ()
+    # Set only by ``--no-worse-than``, after the engine has run: the finding's
+    # function was no worse at the base revision, so it is advisory. Last, and
+    # defaulted, so violations built without it (and cached ones) still work.
+    baseline: BaselineComparison | None = None
 
 
 class BaseRule(ABC):

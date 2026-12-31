@@ -92,6 +92,24 @@ def _violation_to_dict(v: Violation) -> dict[str, Any]:
         "column_end": v.column_end,
         "message": visible(v.message),
         "suggestions": [_suggestion_to_dict(s) for s in v.suggestions],
+        "baseline": _baseline_to_dict(v),
+    }
+
+
+def _baseline_to_dict(v: Violation) -> dict[str, Any] | None:
+    """Render ``--no-worse-than``'s comparison, or None when the finding was not judged against a base.
+
+    *Added in 2.21.0.* A violation with a ``baseline`` object is advisory: it
+    never blocks the run, whatever its severity.
+    """
+    if v.baseline is None:
+        return None
+    return {
+        "ref": visible(v.baseline.ref),
+        "commit": v.baseline.commit,
+        "base_value": v.baseline.base_value,
+        "head_value": v.baseline.head_value,
+        "note": visible(v.baseline.note),
     }
 
 
@@ -174,6 +192,7 @@ def _build_summary(
         "errors": n_errors,
         "warnings": n_warnings,
         "blocking": blocking_count,
+        "no_worse_than": sum(1 for v in violations_list if v.baseline is not None),
         "fail_on": fail_on,
         "suppressed": {
             "total": len(suppressed_list),

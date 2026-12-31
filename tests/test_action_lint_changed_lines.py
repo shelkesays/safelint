@@ -388,20 +388,71 @@ def test_git_quotes(path: str, *, expected: bool) -> None:
 
 def test_check_passes_the_inputs_through_and_relays_stderr(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     echo = _python("import json, sys; print('::error::forged', file=sys.stderr); print(json.dumps({'argv': sys.argv[1:]}))")
-    document = action._check(echo, _inputs(fail_on="warning", config="-cfg"), tmp_path)
+    document = action._check(echo, _inputs(fail_on="warning", config="-cfg"), tmp_path, "base")
     assert document["argv"] == ["check", ".", "--format", "json", "--no-cache", "--fail-on=warning", "--config=-cfg"]
     assert capsys.readouterr().err.splitlines() == ["[safelint] ::error::forged"]
 
 
 def test_check_keeps_the_bytes_of_a_name_that_is_not_utf8(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     raw = _python("import sys; sys.stderr.buffer.write(b'warn \\xff\\n'); sys.stdout.buffer.write(b'{\"filepath\": \"x\\xff.py\"}')")
-    assert action._check(raw, _inputs(), tmp_path) == {"filepath": "x\udcff.py"}
+    assert action._check(raw, _inputs(), tmp_path, "base") == {"filepath": "x\udcff.py"}
     assert capsys.readouterr().err.splitlines() == ["[safelint] warn \ufffd"]
+
+
+def test_check_passes_the_merge_base_for_no_worse_than(tmp_path: Path) -> None:
+    echo = _python("import json, sys; print(json.dumps({'argv': sys.argv[1:]}))")
+    inputs = action.Inputs(fail_on="", base="", config="", requirement="safelint[all]", pr_base_sha="", pr_head_sha="", no_worse_than=True)
+    assert action._check(echo, inputs, tmp_path, "abc123")["argv"] == ["check", ".", "--format", "json", "--no-cache", "--no-worse-than=abc123"]
+
+
+@pytest.mark.parametrize(
+    ["env", "expected"],
+    (
+        [{}, False],
+        [{"INPUT_NO_WORSE_THAN": "TRUE"}, True],
+        [{"INPUT_NO_WORSE_THAN": "true", "INPUT_SAFELINT_VERSION": "2.21.0rc1"}, True],
+        [{"INPUT_NO_WORSE_THAN": "false", "INPUT_SAFELINT_VERSION": "2.19.0"}, False],
+    ),
+)
+def test_no_worse_than_input(env: dict[str, str], *, expected: bool) -> None:
+    assert action.read_inputs(env).no_worse_than is expected
+
+
+@pytest.mark.parametrize(
+    ["env", "fragment"],
+    (
+        [{"INPUT_NO_WORSE_THAN": "yes"}, "is not true or false"],
+        [{"INPUT_NO_WORSE_THAN": "true", "INPUT_SAFELINT_VERSION": "2.20.0"}, "needs safelint 2.21.0 or later"],
+    ),
+)
+def test_no_worse_than_input_is_refused(env: dict[str, str], fragment: str) -> None:
+    with pytest.raises(action.ActionError, match=fragment):
+        action.read_inputs(env)
+
+
+def _noted(**overrides: object) -> object:
+    values: dict[str, object] = {"code": "SAFE101", "rule": "function_length", "severity": "error", "path": "m.py", "lineno": 1, "end_lineno": 70, "column_start": 1, "message": "long"}
+    values.update(overrides)
+    return action.Finding(**values)
+
+
+def test_a_finding_no_worse_than_the_base_is_reported_but_never_blocks() -> None:
+    raw = {"code": "SAFE101", "rule": "function_length", "severity": "error", "filepath": "m.py", "lineno": 1, "message": "long", "baseline": {"note": "no worse than abc (was 80 lines)"}}
+    finding = action.parse_finding(raw, lambda path: path)
+    assert finding.note == "no worse than abc (was 80 lines)"
+    assert action.parse_finding({**raw, "baseline": None}, lambda path: path).note == ""
+    report = action.Report(fail_on="warning", findings=[finding, _noted(severity="warning")])
+    assert (report.blocking, report.no_worse) == (1, 1)
+    assert action.Report(fail_on="error", findings=[finding]).blocking == 0
+    assert action.annotation(finding).startswith("::notice file=m.py,")
+    assert action.annotation(finding).endswith("::long (no worse than abc (was 80 lines))")
+    assert "1 of them are no worse than at the base and do not block." in action.headline(report)
+    assert "<br><code>no worse than abc (was 80 lines)</code>" in action.summary_html(report)
 
 
 def test_check_without_optional_inputs(tmp_path: Path) -> None:
     echo = _python("import json, sys; print(json.dumps({'argv': sys.argv[1:]}))")
-    assert action._check(echo, _inputs(), tmp_path)["argv"] == ["check", ".", "--format", "json", "--no-cache"]
+    assert action._check(echo, _inputs(), tmp_path, "base")["argv"] == ["check", ".", "--format", "json", "--no-cache"]
 
 
 @pytest.mark.parametrize(
@@ -414,12 +465,12 @@ def test_check_without_optional_inputs(tmp_path: Path) -> None:
 )
 def test_check_refuses_a_run_it_cannot_read(tmp_path: Path, code: str, fragment: str) -> None:
     with pytest.raises(action.ActionError, match=fragment):
-        action._check(_python(code), _inputs(), tmp_path)
+        action._check(_python(code), _inputs(), tmp_path, "base")
 
 
 def test_check_when_the_command_cannot_start(tmp_path: Path) -> None:
     with pytest.raises(action.ActionError, match="safelint could not run"):
-        action._check([str(tmp_path.joinpath("no-such-binary"))], _inputs(), tmp_path)
+        action._check([str(tmp_path.joinpath("no-such-binary"))], _inputs(), tmp_path, "base")
 
 
 def test_run_safelint_stages_the_change_and_restores_head(project: _Project) -> None:

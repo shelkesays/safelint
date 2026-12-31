@@ -320,9 +320,7 @@ class MaxArgumentsRule(BaseRule):
         for node in walk(tree.root_node):
             if node.type not in function_types:
                 continue
-            count, first_name = _count_args(node, lang_name)
-            if first_name in ("self", "cls"):
-                count -= 1
+            count = self.measure(filepath, node)
             if count > max_args:
                 func_name = function_display_name(node, lang_name)
                 violations.append(
@@ -333,3 +331,12 @@ class MaxArgumentsRule(BaseRule):
                     )
                 )
         return violations
+
+    def measure(self, filepath: str, node: tree_sitter.Node) -> int:
+        """Return how many arguments the function *node* takes, not counting ``self`` or ``cls``."""
+        count, first_name = _count_args(node, resolve_lang_name(filepath))
+        return count - 1 if first_name in ("self", "cls") else count
+
+    def describe_metric(self, value: int) -> str:
+        """Return *value* as the message words it: ``9 arguments``."""
+        return f"{value} arguments"

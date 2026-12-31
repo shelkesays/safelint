@@ -38,9 +38,11 @@ from typing import TYPE_CHECKING
 
 from safelint.core import _diagnostics
 from safelint.core._cache import LintCache
+from safelint.core._git_baseline import BaselineError, load_base_revision
 from safelint.core._validators import ConfigValueError
 from safelint.core.config import MODE_FAIL_ON, SEVERITY_ORDER, load_config
 from safelint.core.engine import SafetyEngine
+from safelint.core.no_worse_than import apply_no_worse_than
 from safelint.core.runner import resolve_cache_dir, run
 from safelint.formatters import RunCoverage, format_json, format_sarif
 from safelint.languages import extra_name_for, get_language_for_file, supported_extensions, unavailable_extensions
@@ -49,6 +51,7 @@ from safelint.languages import extra_name_for, get_language_for_file, supported_
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from safelint.core._git_baseline import BaseRevision
     from safelint.core.engine import LintResult
     from safelint.rules.base import Violation
 
@@ -118,6 +121,9 @@ def _print_violations(violations: list[Violation]) -> None:
         print(f"{_c(tag, _BOLD, colour)} {_visible(v.message)} [{v.rule}]")
         # Second line: purple arrow + location
         print(f"   {_c('-->', _PURPLE)} {_visible(v.filepath)}:{v.lineno}")
+        if v.baseline is not None:
+            # The ref is the user's own input, so it is passed through _visible like any path.
+            print(f"   {_c('= note:', _CYAN)} {_visible(v.baseline.note)}, advisory")
         # Source context: gutter (line number + pipe) in purple, content normal
         lines = _source_lines(v.filepath)
         if lines and 1 <= v.lineno <= len(lines):
@@ -247,7 +253,9 @@ def _make_summary(
         all_clear = _c("All checks passed.", _BOLD, _GREEN)
         return f"{all_clear}{suppressed_note}", None
     parts = _severity_parts(all_violations)
-    found = f"Found {', '.join(parts)}."
+    not_worse = [v.baseline.ref for v in all_violations if v.baseline is not None]
+    not_worse_note = f" ({len(not_worse)} no worse than {_visible(not_worse[0])})" if not_worse else ""
+    found = f"Found {', '.join(parts)}{not_worse_note}."
     fail_note = f" [--fail-on={fail_on}]"
     found = f"{found} Advisory only{fail_note}." if not n_blocking else f"{found}{fail_note}."
     fixes_line = _make_fixes_line(all_violations, suppressed_note)
@@ -1349,6 +1357,9 @@ def _lint_one_target(args: argparse.Namespace, target: Path, config_path: str | 
     out.all_no_targets = False
     raw = run(target, config_path=config_path, files=files, changed_files=changed_files, ignore=args.ignore, no_cache=getattr(args, "no_cache", False))
     added = _extend_deduped(out.results, out.seen, raw)
+    revision = cache.get(_baseline_key(target))
+    if revision is not None:
+        apply_no_worse_than(added, revision, config)
     _partition_into(out.blocking, added, fail_threshold)
     if _any_result_was_linted(raw, target_unavail):
         out.any_linted = True
@@ -1479,6 +1490,33 @@ def _emit_scan_notes(out: _TargetOutcome, output_format: str) -> None:
         _print_grammar_warnings(out.unavailable)
 
 
+def _baseline_key(target: Path) -> tuple[str, str]:
+    """Return the run-cache key under which *target*'s ``--no-worse-than`` revision is kept."""
+    return ("_no_worse_than", str(target.resolve()))
+
+
+def _load_baselines(args: argparse.Namespace, cache: dict) -> bool:
+    """Resolve ``--no-worse-than`` for every target into *cache*; False, after an error line, when one cannot be.
+
+    Resolved before anything is linted, so a ref that does not exist fails the
+    run outright rather than quietly judging nothing.
+    """
+    ref = getattr(args, "no_worse_than", None)
+    if ref is None:
+        return True
+    resolved: dict[str, BaseRevision] = {}
+    for target in args.targets:
+        root = str(target.resolve().parent if target.is_file() else target.resolve())
+        try:
+            if root not in resolved:
+                resolved[root] = load_base_revision(ref, Path(root))
+        except BaselineError as err:  # nosafe: SAFE203
+            _diagnostics.print_error(f"--no-worse-than: {err}")
+            return False
+        cache[_baseline_key(target)] = resolved[root]
+    return True
+
+
 def _run_check(args: argparse.Namespace) -> int:
     """Execute directory/file scan mode over one or more target paths."""
     if getattr(args, "check_skill_freshness", False):
@@ -1496,6 +1534,8 @@ def _run_check(args: argparse.Namespace) -> int:
     # the loop, so a stricter subtree keeps its gate. The config cache means
     # targets[0] is only resolved once despite this extra look-up.
     cache: dict = {}
+    if not _load_baselines(args, cache):
+        return 2
     primary_config, _ = _target_config(Path(args.targets[0]), config_path, cache)
     fail_on, _ = _resolve_fail_on(args, primary_config)
 
@@ -1691,6 +1731,17 @@ def _build_check_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Scan all supported source files under target (default: git-modified files only)",
+    )
+    parser.add_argument(
+        "--no-worse-than",
+        dest="no_worse_than",
+        default=None,
+        metavar="REF",
+        help=(
+            "Judge each long, deep, many-argument or complex function (SAFE101-104) against the same "
+            "function at the git revision REF: one no worse than there is reported as advisory and "
+            "never blocks the run. New functions, and anything that got worse, are reported as usual."
+        ),
     )
     parser.add_argument(
         "--check-skill-freshness",
@@ -1899,6 +1950,7 @@ _VALUE_TAKING_OPTIONS: frozenset[str] = frozenset(
         "--format",
         "--stdin-filename",
         "--config",
+        "--no-worse-than",
     }
 )
 

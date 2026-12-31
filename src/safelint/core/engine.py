@@ -1152,11 +1152,16 @@ class SafetyEngine:
 
     @staticmethod
     def partition_violations(violations: list[Violation], fail_threshold: int) -> tuple[list[Violation], list[Violation]]:
-        """Split violations into (blocking, advisory) lists based on *fail_threshold*."""
+        """Split violations into (blocking, advisory) lists based on *fail_threshold*.
+
+        A violation that ``--no-worse-than`` found no worse than at the base
+        revision (``baseline`` is set) is always advisory, whatever its
+        severity and the threshold.
+        """
         blocking: list[Violation] = []
         advisory: list[Violation] = []
         for v in violations:
-            if SEVERITY_ORDER.get(v.severity, 1) >= fail_threshold:
+            if v.baseline is None and SEVERITY_ORDER.get(v.severity, 1) >= fail_threshold:
                 blocking.append(v)
             else:
                 advisory.append(v)

@@ -37,6 +37,8 @@ The action runs SafeLint over the files the pull request touches and keeps a fin
 
 The same code in a repository that has never been clean therefore produces no noise on an unrelated pull request, while a pull request cannot add a new finding unnoticed.
 
+Touching one line of a function that was already too long or too complex still reports the whole function, even when the change made it shorter. With `no-worse-than: true`, each finding from the four size rules (SAFE101-104) is judged against the same function at the merge base, using the CLI's [`--no-worse-than`](configuration/cli.md#dont-make-it-worse-no-worse-than). One that is no worse than there is shown as a notice, listed in the summary with the reason (`no worse than <sha> (was 78 lines)`), gets no review comment, and does not fail the job. A new function, or one that got worse, is reported as usual.
+
 Results go to four places:
 
 - **Workflow annotations** on the lines, visible in the *Files changed* tab and on the run page.
@@ -114,11 +116,12 @@ Every input is optional.
 | `safelint-version` | latest stable | Exact SafeLint version to install from PyPI, such as `2.19.0`. Pin it when the job has to be reproducible. Left empty, each run asks PyPI for the latest release, including on a runner that keeps uv's cache between jobs. |
 | `comments` | `errors` | `errors` keeps the summary comment and a review comment per error, as described in [Comments on the pull request](#comments-on-the-pull-request). `none` posts nothing and leaves any earlier comments as they are. |
 | `max-comments` | `50` | Most review comments to keep, from 0 to 1000. An error that already has a comment keeps it whatever this says. |
+| `no-worse-than` | `false` | `true` to judge each long, deep, many-argument or complex function against the same function at the merge base; one no worse than there does not fail the job (see [What it reports](#what-it-reports)). Needs SafeLint 2.21.0 or later; with an older `safelint-version` the action stops with an error. |
 | `github-token` | the job's `GITHUB_TOKEN` | Token the comments are posted with. It needs `pull-requests: write`. A personal access token works too, and the comments are posted as its account. For an app, use `app-id` and `private-key` instead: the action cannot tell which account an app token made elsewhere posts as, so it does not comment with one. Not used when the app's token below can be created. |
 | `app-id` | none | Client ID (or numeric ID) of your own GitHub App, to post the comments under its name. Given with `private-key`; see [Posting under your own GitHub App](#posting-under-your-own-github-app). |
 | `private-key` | none | The app's private key, from a secret. |
 
-The job fails (exit status 1) only when a *reported* finding meets `fail-on`. Findings on lines the pull request did not touch never fail it.
+The job fails (exit status 1) only when a *reported* finding meets `fail-on`. Findings on lines the pull request did not touch never fail it, and neither does one `no-worse-than` judged no worse than at the base.
 
 ## How the base is chosen
 

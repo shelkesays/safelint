@@ -649,6 +649,12 @@ def test_placements_skip_warnings_and_names_the_api_cannot_take(project: _Projec
     assert [(placement.path, placement.line) for placement in found] == [("old.py", 78)]
 
 
+def test_a_finding_no_worse_than_the_base_gets_no_review_comment(project: _Project) -> None:
+    report = action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=78, end_lineno=81, note="no worse than abc (was 80 lines)")])
+    layout = action.Layout(project.repo, {"old.py": "old.py"}, lambda _shown: [(78, 81)], "")
+    assert action.placements(report, layout) == []
+
+
 def test_summary_comment_links_locations_and_fits_the_limit(project: _Project, monkeypatch: pytest.MonkeyPatch) -> None:
     report = action.Report(fail_on="error", findings=[_finding(path="old.py", lineno=78), _finding(path="gone.py", lineno=0)])
     body = action.summary_comment(report, _layout(project, ""), _context())
@@ -806,9 +812,9 @@ def test_main_keeps_safelint_and_git_away_from_the_token(project: _Project, monk
     seen: list[str] = []
     real_check = action._check
 
-    def spy(command: list[str], inputs: object, cwd: Path) -> dict:
+    def spy(command: list[str], inputs: object, cwd: Path, base: str) -> dict:
         seen.append(action.os.environ.get("SAFELINT_TOKEN", ""))
-        return real_check(command, inputs, cwd)
+        return real_check(command, inputs, cwd, base)
 
     monkeypatch.setattr(action, "_check", spy)
     _comment_run(project, monkeypatch, _FakeApi(), project.head, INPUT_COMMENTS="none")

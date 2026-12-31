@@ -104,6 +104,7 @@ FUNCTION_TYPES = frozenset(
 )
 
 CLASS_DECLARATION = "class_declaration"
+CLASS = "class"  # a class expression, ``const C = class { ... }``; its ``name`` is optional
 CLASS_BODY = "class_body"
 CLASS_STATIC_BLOCK = "class_static_block"  # ``static { ... }`` - its own scope; ``var`` here does NOT hoist out
 

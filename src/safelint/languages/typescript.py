@@ -88,6 +88,11 @@ TYPE_ASSERTION = "type_assertion"
 # from JavaScript's ``field_definition``, and it carries the name on
 # ``name`` rather than ``property``.
 PUBLIC_FIELD_DEFINITION = "public_field_definition"
+# Named type containers a method or function can sit in, beyond JavaScript's
+# ``class_declaration``. A ``namespace N { }`` parses as ``internal_module``.
+ABSTRACT_CLASS_DECLARATION = "abstract_class_declaration"
+INTERFACE_DECLARATION = "interface_declaration"
+INTERNAL_MODULE = "internal_module"
 # added for node-constant refactor
 THIS = "this"
 
