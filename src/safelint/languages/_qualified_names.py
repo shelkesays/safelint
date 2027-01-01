@@ -95,17 +95,48 @@ def _own_name(node: tree_sitter.Node, lang_name: str) -> str | None:
     A Go method carries its receiver's type, and an out-of-line C++ definition
     (``void ns::S::m()``) carries its whole scope in the declarator.
     """
+    declared = _cpp_declared_name(node) if lang_name == "cpp" else None
+    if declared is not None:
+        return node_text(declared).replace("::", ".")
     name = function_display_name(node, lang_name)
     if name == ANONYMOUS_FUNCTION_LABEL:
         return None
     if lang_name == "go":
         receiver = _go_receiver(node)
         return name if receiver is None else f"{receiver}.{name}"
-    declarator = node.child_by_field_name("declarator") if lang_name == "cpp" else None
-    inner = declarator.child_by_field_name("declarator") if declarator is not None else None
-    if inner is not None and inner.type == _cpp.QUALIFIED_IDENTIFIER:
-        return node_text(inner).replace("::", ".")
     return name
+
+
+#: Far deeper than any real declarator (``int*** const& A::m()`` is five).
+_MAX_DECLARATOR_DEPTH = 64
+
+
+def _cpp_declared_name(node: tree_sitter.Node) -> tree_sitter.Node | None:
+    """Return the node a C++ function definition declares its name with, or None.
+
+    The name sits under the ``function_declarator``, which a pointer or
+    reference return type wraps: ``int* A::m()`` nests it in a
+    ``pointer_declarator``, ``int& A::m()`` in a ``reference_declarator``
+    (whose declarator is a plain child, not a ``declarator`` field). Walking
+    the whole chain keeps ``A::m`` qualified however the return type is
+    spelled.
+    """
+    current = node.child_by_field_name("declarator")
+    # Each step descends to a child, so the walk ends at a leaf.
+    for _ in range(_MAX_DECLARATOR_DEPTH):
+        if current is None or current.type == _cpp.FUNCTION_DECLARATOR:
+            break
+        current = _next_declarator(current)
+    if current is None or current.type != _cpp.FUNCTION_DECLARATOR:
+        return None
+    return current.child_by_field_name("declarator")
+
+
+def _next_declarator(node: tree_sitter.Node) -> tree_sitter.Node | None:
+    """Return the declarator *node* wraps: a field everywhere but a reference's plain child."""
+    if node.type != _cpp.REFERENCE_DECLARATOR:
+        return node.child_by_field_name("declarator")
+    return node.named_children[-1] if node.named_children else None
 
 
 def _scope_name(node: tree_sitter.Node, lang_name: str) -> tuple[bool, str | None]:

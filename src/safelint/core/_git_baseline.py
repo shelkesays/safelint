@@ -63,14 +63,23 @@ def _names(output: bytes) -> list[str]:
 
 
 def _parse_name_status(tokens: list[str]) -> tuple[dict[str, str], set[str]]:
-    """Return ``({new path: old path}, {added paths})`` from ``diff --name-status -z -M`` tokens."""
+    """Return ``({new path: old path}, {added paths})`` from ``diff --name-status -z -M`` tokens.
+
+    A copy (``C``, reported when the repository sets ``diff.renames = copies``)
+    is new code at its new path, not the same file moved: reading it at the
+    source's path would let a copied function inherit the original's baseline.
+    """
     renamed: dict[str, str] = {}
     added: set[str] = set()
     index = 0
     while index < len(tokens):
         status = tokens[index]
-        if status.startswith(("R", "C")) and index + 2 < len(tokens):
+        if status.startswith("R") and index + 2 < len(tokens):
             renamed[tokens[index + 2]] = tokens[index + 1]
+            index += 3
+            continue
+        if status.startswith("C") and index + 2 < len(tokens):
+            added.add(tokens[index + 2])
             index += 3
             continue
         if status == "A" and index + 1 < len(tokens):

@@ -135,7 +135,7 @@ def test_the_flag_routes_to_check_before_the_subcommand(repo: Path, monkeypatch:
 
 def test_name_status_parsing() -> None:
     tokens = ["M", "a.py", "R087", "old.py", "new.py", "A", "added.py", "D", "gone.py", "C100", "src.py", "copy.py"]
-    assert _parse_name_status(tokens) == ({"new.py": "old.py", "copy.py": "src.py"}, {"added.py"})
+    assert _parse_name_status(tokens) == ({"new.py": "old.py"}, {"added.py", "copy.py"})
 
 
 def test_base_source_is_none_for_a_new_file_and_raises_outside_the_repository(repo: Path, tmp_path_factory: pytest.TempPathFactory) -> None:

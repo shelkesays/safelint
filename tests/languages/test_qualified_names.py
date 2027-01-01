@@ -33,6 +33,8 @@ def _names(filename: str, source: str) -> list[str | None]:
         ["a.rs", "impl S { fn a(&self) {} }\nimpl Display for S { fn fmt(&self) {} }\nmod m { fn h() {} }\ntrait T { fn d() {} }\n", ["S.a", "Display for S.fmt", "m.h", "T.d"]],
         ["a.go", "package p\nfunc (s *Server) Close() {}\nfunc (c Client[T]) Close() {}\nfunc f() {}\n", ["Server.Close", "Client.Close", "f"]],
         ["a.cpp", "namespace ns { struct S { void m() {} }; }\nvoid ns::S::m2() {}\nclass K { void k() {} };\n", ["ns.S.m", "ns.S.m2", "K.k"]],
+        ["a.cpp", "int* A::p() {}\nint& A::r() {}\nint** ns::B::pp() {}\nconst int& A::cr() const {}\n", ["A.p", "A.r", "ns.B.pp", "A.cr"]],
+        ["a.cpp", "struct S { int& get() { return x; } ~S() {} };\n", ["S.get", "S.~S"]],
         ["a.c", "int main(void) { return 0; }\n", ["main"]],
         ["a.php", "<?php\nclass A { function m() {} }\ntrait T { function t() {} }\nfunction top() {}\n", ["A.m", "T.t", "top"]],
         ["A.java", "class A { void m() {} A() {} class B { void n() {} } }\n", ["A.m", "A.A", "A.B.n"]],
