@@ -68,6 +68,7 @@ If a named path **does not exist**, that is a **usage error**, not an empty targ
 | Flag | Default | What it does |
 |---|---|---|
 | `--all-files` | off | Scan every supported source file under the target (`.py`, `.pyw`, `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.as`, `.java`, `.rs`, `.go`, `.php`, `.c`, `.h`, `.cpp`, `.cxx`, `.cc`, `.hpp`, `.hxx`, `.hh`). Default (without this flag) is to check only git-modified files. |
+| `--no-worse-than REF` | off | *Added in 2.21.0.* Judge each long, deep, many-argument or complex function (SAFE101-104) against the same function at the git revision `REF`: one that is no worse there is reported as advisory and never blocks. See [Don't make it worse](#dont-make-it-worse-no-worse-than) below. |
 | `--fail-on` | from config | Override the minimum severity that blocks the run: `error` or `warning`. |
 | `--mode` | from config | `local` (only errors block) or `ci` (warnings block too). |
 | `--config` | auto-discovered | Path to a config file (`pyproject.toml` or `safelint.toml`) or a directory to use as the config search root. |
@@ -80,6 +81,24 @@ If a named path **does not exist**, that is a **usage error**, not an empty targ
 | `--stdin-filename` | (none) | Pseudo-filename for `--stdin` input; drives language detection and shows up as the violation file path. Required when `--stdin` is set. |
 
 **When to use `--all-files`:** CI pipelines (clean checkout, no modified files in git terms), one-off full audits. `pre-commit run --all-files` already passes all files directly, the hook mode handles this automatically.
+
+### Don't make it worse (`--no-worse-than`)
+
+Touching any line of an existing function that is already too long or too complex gets the whole function reported, even when the change made it better. That pushes large refactors into unrelated changes. With `--no-worse-than REF`, a finding from one of the four size rules is judged against the same function at the git revision `REF` (a branch, tag or commit, such as `main` or `origin/main`):
+
+```bash
+safelint check src/ --no-worse-than origin/main
+```
+
+- **No worse than at `REF`** (the same size, or better): the finding is still printed, with `= note: no worse than origin/main (was 78 lines), advisory`, but it never blocks the run, whatever `--fail-on` says.
+- **Worse than at `REF`**, or **new since `REF`**: reported and blocking as usual. New code meets the rules in full.
+- The rules judged are `function_length` (SAFE101, measured in its configured `count_mode`), `nesting_depth` (SAFE102), `max_arguments` (SAFE103) and `complexity` (SAFE104). Every other rule is unaffected.
+
+A function is matched by its file and its **qualified name**: `Server.close`, `Outer.inner`, `Display for Point.fmt` in Rust, `Server.Close` for a Go method on `*Server`. A file renamed since `REF` is compared with its old path. A function with no name (a lambda, an arrow function passed inline, an anonymous class's methods), or a name that is not unique in either version (overloads, a `def` inside an `if`/`else`), cannot be matched and is treated as new code. Nothing is made advisory on a guess.
+
+`REF` must resolve to a commit, and the target must be inside a git repository; otherwise safelint prints `safelint: error: --no-worse-than: ...` and exits `2` before linting anything. In CI, check out with enough history for `REF` to be there (`fetch-depth: 0`). If one file's base version cannot be read or does not parse, that file's findings are reported as they are, with a warning. The flag does not change **which** files are linted (still the git-modified ones unless you pass `--all-files` or paths), and it does not affect the result cache.
+
+In JSON output a judged finding carries a `baseline` object and the summary counts them as `no_worse_than` (see [JSON schema](../json-schema.md)); in SARIF it carries `baselineState: "unchanged"` and keeps its level. The [GitHub Action](../github-action.md) has a matching `no-worse-than` input.
 
 ## `safelint list-rules`
 

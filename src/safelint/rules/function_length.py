@@ -162,6 +162,33 @@ class FunctionLengthRule(BaseRule):
         if skips_test_code(self.config, filepath, lang_name):
             return []
         function_types = _FUNCTION_TYPES_BY_LANG[lang_name]
+        unit = _UNIT_BY_MODE.get(count_mode, "lines")
+        violations = []
+        for node in walk(tree.root_node):
+            if node.type not in function_types:
+                continue
+            length = self.measure(filepath, node)
+            if length > max_lines:
+                func_name = function_display_name(node, lang_name)
+                violations.append(
+                    self._make_violation_for_node(
+                        filepath,
+                        node,
+                        f'Function "{func_name}" is {length} {unit} (max {max_lines})',
+                    )
+                )
+        return violations
+
+    def measure(self, filepath: str, node: tree_sitter.Node) -> int:
+        """Return the size of the function *node* in *filepath*, in the configured ``count_mode``.
+
+        The number ``check_file`` compares with ``max_lines``, exposed so that
+        ``--no-worse-than`` can measure the same function at a base revision
+        exactly as the rule does.
+        """
+        count_mode: str = self.config.get("count_mode", "lines")
+        _validate_count_mode(count_mode)
+        lang_name = resolve_lang_name(filepath)
         # Sourced from the registered ``LanguageDefinition`` rather than
         # branched per-lang here - adding a new language to the registry
         # then automatically routes the right comment marker without a
@@ -171,22 +198,11 @@ class FunctionLengthRule(BaseRule):
         # comment prefix stays consistent with the dispatched language).
         lang_def = get_language_for_file(filepath)
         comment_prefix = lang_def.comment_prefix if lang_def is not None else "#"
-        violations = []
-        for node in walk(tree.root_node):
-            if node.type not in function_types:
-                continue
-            length = self._function_size(node, count_mode, lang_name, function_types, comment_prefix)
-            if length > max_lines:
-                func_name = function_display_name(node, lang_name)
-                unit = _UNIT_BY_MODE.get(count_mode, "lines")
-                violations.append(
-                    self._make_violation_for_node(
-                        filepath,
-                        node,
-                        f'Function "{func_name}" is {length} {unit} (max {max_lines})',
-                    )
-                )
-        return violations
+        return self._function_size(node, count_mode, lang_name, _FUNCTION_TYPES_BY_LANG[lang_name], comment_prefix)
+
+    def describe_metric(self, value: int) -> str:
+        """Return *value* with its unit, as the message shows it: ``78 lines``."""
+        return f"{value} {_UNIT_BY_MODE.get(self.config.get('count_mode', 'lines'), 'lines')}"
 
     @staticmethod
     def _function_size(

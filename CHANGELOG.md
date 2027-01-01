@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`safelint check --no-worse-than REF`: touching legacy code no longer forces a refactor (#233).** A change that touched any line of an existing function that was already too long or too complex got the whole function reported, even when the change made it shorter, which pushed large refactors into unrelated changes. With the new flag, each finding from the four size rules (`function_length` SAFE101, `nesting_depth` SAFE102, `max_arguments` SAFE103, `complexity` SAFE104) is judged against the same function at the git revision `REF`. One that measures no worse there is still reported, with a note such as `no worse than origin/main (was 78 lines)`, but never blocks the run, whatever `--fail-on` says. A function new since `REF`, or one that got worse, is reported and blocks as before, so new code meets the rules in full.
+
+  Functions are matched by file and qualified name (`Server.close`, `Outer.inner`, `Display for Point.fmt` in Rust, `Server.Close` for a Go method on `*Server`, `ns.S.m` for an out-of-line C++ definition), and a file renamed since `REF` is read at its old path. A function with no name (a lambda, an inline arrow function) or a name that is not unique in either version (overloads, a conditional `def`) cannot be matched and is treated as new code: nothing is made advisory on a guess. The base is measured by the same rules under the same configuration, so `count_mode` applies to both sides. A `REF` that does not resolve, or a target outside a git repository, exits `2` before anything is linted; a file whose base version cannot be read or parsed keeps its findings, with a warning. Base files are read with `git cat-file`, so no textconv or filter from the repository's configuration runs. The comparison happens after the engine, so the result cache is the same with or without the flag. It does not change which files are linted.
+
+  JSON output gains a `baseline` object on each judged violation (`ref`, `commit`, `base_value`, `head_value`, `note`) and `summary.no_worse_than`; SARIF output marks the result `baselineState: "unchanged"` and keeps its level. The size rules gain a `measure()` method, used by both their own check and the comparison, which changes none of their findings. The GitHub Action has a matching `no-worse-than` input (default `false`): a finding judged no worse than at the merge base is shown as a notice, listed in the summary with its reason, gets no review comment, and does not fail the job. It needs SafeLint 2.21.0 or later, and the action refuses it with an older pinned `safelint-version`.
+
+  The committed baseline file the issue also proposed is tracked separately in #312.
+
 ## [2.20.0] - 2026-12-30
 
 ### Added

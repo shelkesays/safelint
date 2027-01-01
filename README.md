@@ -402,6 +402,7 @@ Highlights:
 
 - **Incremental ignore lists**, use `extend_ignore` / `extend_per_file_ignores` to grow the defaults instead of replacing them (mirrors ruff's `extend-select` ergonomics).
 - **`--statistics` flag**, print a per-rule violation-count table at the end of a run (`safelint check src/ --statistics`).
+- **`--no-worse-than REF`**, judge a touched long or complex function against the same function at `REF`: one no worse than there is reported but does not block, so a change to legacy code is not forced into an unrelated refactor (`safelint check src/ --no-worse-than origin/main`). New code still meets the rules in full.
 - **`SAFE004 unused_suppression`**, automatically warns about stale `# nosafe` directives that no longer suppress anything. Disable globally via `ignore = ["SAFE004"]` if undesired.
 - **No `--fix` flag**, SafeLint is review-only by design. Editor integrations may surface suggestions as code actions, but every edit is user-confirmed.
 

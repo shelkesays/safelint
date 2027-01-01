@@ -2,7 +2,7 @@
 
 `safelint check --format json` and `safelint --stdin --format json` both emit a single JSON document on stdout describing the lint run. This page documents that contract so plugin authors (Claude Code skill, VSCode extension, CI scripts) can rely on a stable shape.
 
-The schema's *shape* has been **stable since v1.5.0**. Field additions are non-breaking (consumers ignore unknown keys); removals or type changes only happen in a major-version bump (none to date). Notable additions since baseline: position fields (`end_lineno`, `column_start`, `column_end`) in 1.7.0, `suggestions[]` in 1.8.0.
+The schema's *shape* has been **stable since v1.5.0**. Field additions are non-breaking (consumers ignore unknown keys); removals or type changes only happen in a major-version bump (none to date). Notable additions since baseline: position fields (`end_lineno`, `column_start`, `column_end`) in 1.7.0, `suggestions[]` in 1.8.0, `baseline` and `summary.no_worse_than` in 2.21.0.
 
 The *set of possible rule codes* has expanded as new languages landed (Java + the `SAFE901-904` Spring rules in v2.1.0; Rust + `SAFE110`/`SAFE112`/`SAFE204-208`/`SAFE306`/`SAFE308`/`SAFE602` in v2.2.0), but each new code follows the same `Violation` shape the schema documents.
 
@@ -25,6 +25,7 @@ The *set of possible rule codes* has expanded as new languages landed (Java + th
     "errors": 2,
     "warnings": 2,
     "blocking": 2,
+    "no_worse_than": 0,
     "fail_on": "error",
     "suppressed": {
       "total": 3,
@@ -116,7 +117,8 @@ Violations that fired but were suppressed. Same shape as `violations`. Useful fo
         {"start_line": 4, "start_column": 5, "end_line": 4, "end_column": 12, "replacement": "except Exception:"}
       ]
     }
-  ]
+  ],
+  "baseline": null
 }
 ```
 
@@ -131,6 +133,7 @@ Violations that fired but were suppressed. Same shape as `violations`. Useful fo
 | `column_start` | int \| null | *Added in 1.7.0.* 1-based column on `lineno` where the construct starts. `null` when no Tree-sitter node / position was available. `column_start` and `column_end` are always either both set or both `null`. Editors should treat `null` as "underline the whole line". |
 | `column_end` | int \| null | *Added in 1.7.0.* 1-based column on `end_lineno` (not `lineno`!) where the construct ends. Half-open: the range is `[column_start, column_end)`. `null` when no Tree-sitter node / position was available (paired with a `null` `column_start`). For zero-width markers (parse-error carets), `column_start == column_end` and `end_lineno == lineno`. |
 | `message` | string | Human-readable description. May contain quotes and Unicode; safe for direct display. Don't parse, present verbatim. |
+| `baseline` | object \| null | *Added in 2.21.0.* Set only under `--no-worse-than REF`, on a SAFE101-104 finding whose function is no worse than at `REF`: `{"ref", "commit", "base_value", "head_value", "note"}`, where `ref` is as given, `commit` the SHA it resolved to, the two values the rule's metric at `REF` and now, and `note` the line the pretty output prints (`no worse than main (was 78 lines)`). **A violation with a `baseline` object never blocks**, whatever its severity; `summary.blocking` already leaves it out. `null` otherwise. See [Don't make it worse](configuration/cli.md#dont-make-it-worse-no-worse-than). |
 | `suggestions` | Suggestion[] | *Added in 1.8.0.* Zero or more advisory fixes the rule offers. **NEVER apply automatically**, see the "Suggestions are advisory only" section below. Empty array when the rule has no fix to offer. |
 
 ### Suggestion object
@@ -201,6 +204,8 @@ Columns are 1-based to match safelint's 1-based `lineno`. LSP-style consumers th
 
 ### SARIF mapping
 
+A result with a `baseline` (under `--no-worse-than`) carries SARIF's own `baselineState: "unchanged"`, the note appended to `message.text`, and the values in `properties.baseline`. Its `level` stays the rule's severity, so GitHub code scanning lists it at its real level.
+
 SARIF output (`--format sarif`) emits `region.startLine`, `region.startColumn`, `region.endColumn` whenever they're present, plus `region.endLine` *only when it differs from* `startLine`. Per the SARIF 2.1.0 spec, an absent `endLine` defaults to `startLine`, so this minimises payload size for the common single-line case while still distinguishing multi-line constructs unambiguously.
 
 ### Severities and thresholds
@@ -210,7 +215,7 @@ There are two severities today: `"error"` and `"warning"`. The `--fail-on` / con
 - `fail_on = "error"` (default): only `error` violations block the run.
 - `fail_on = "warning"`: both `error` and `warning` violations block.
 
-The `summary.blocking` count tells you the pre-computed answer for the current run; you don't need to re-derive it from severity comparison.
+The `summary.blocking` count tells you the pre-computed answer for the current run; you don't need to re-derive it from severity comparison. Under `--no-worse-than`, a violation with a `baseline` object is never blocking, and `summary.no_worse_than` counts them.
 
 ## Codes vs rules
 

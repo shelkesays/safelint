@@ -98,6 +98,7 @@ class Inputs:
     workspace: str = ""
     comments: str = pr_comments.Mode.ERRORS
     max_comments: int = 50
+    no_worse_than: bool = False
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,9 @@ class Finding:
     end_lineno: int | None
     column_start: int | None
     message: str
+    # Set when safelint judged the finding no worse than at the base
+    # (``no-worse-than``); such a finding is reported but never blocks.
+    note: str = ""
 
 
 @dataclass
@@ -152,10 +156,16 @@ class Report:
 
     @property
     def blocking(self) -> int:
-        """Kept findings that meet the ``fail-on`` threshold."""
+        """Kept findings that meet the ``fail-on`` threshold; one no worse than at the base never does."""
+        judged = [finding for finding in self.findings if not finding.note]
         if self.fail_on == Severity.WARNING:
-            return len(self.findings)
-        return self.count(Severity.ERROR)
+            return len(judged)
+        return sum(1 for finding in judged if finding.severity == Severity.ERROR)
+
+    @property
+    def no_worse(self) -> int:
+        """Kept findings safelint judged no worse than at the base."""
+        return sum(1 for finding in self.findings if finding.note)
 
 
 # ── Inputs ────────────────────────────────────────────────────────────────────
@@ -195,6 +205,28 @@ def _comment_inputs(env: Mapping[str, str]) -> tuple[str, int]:
     return comments, int(raw)
 
 
+#: The first safelint release with ``--no-worse-than``.
+_NO_WORSE_THAN_SINCE = (2, 21, 0)
+
+
+def _no_worse_than_input(env: Mapping[str, str]) -> bool:
+    """Return the validated ``no-worse-than`` input.
+
+    Refused with a pinned ``safelint-version`` older than the release that has
+    the flag, which would otherwise fail later with an unknown-option error.
+    """
+    raw = env.get("INPUT_NO_WORSE_THAN", "").strip().lower() or "false"
+    if raw not in ("true", "false"):
+        msg = f"no-worse-than: {raw!r} is not true or false"
+        raise ActionError(msg)
+    version = env.get("INPUT_SAFELINT_VERSION", "").strip()
+    release = re.match(r"(\d+)\.(\d+)\.(\d+)", version)
+    if raw == "true" and release and tuple(int(part) for part in release.groups()) < _NO_WORSE_THAN_SINCE:
+        msg = f"no-worse-than needs safelint 2.21.0 or later; safelint-version is {version}"
+        raise ActionError(msg)
+    return raw == "true"
+
+
 def read_inputs(env: Mapping[str, str]) -> Inputs:
     """Read and validate the action's inputs from *env*."""
     fail_on = env.get("INPUT_FAIL_ON", "").strip().lower()
@@ -217,6 +249,7 @@ def read_inputs(env: Mapping[str, str]) -> Inputs:
         workspace=env.get("GITHUB_WORKSPACE", "").strip(),
         comments=comments,
         max_comments=max_comments,
+        no_worse_than=_no_worse_than_input(env),
     )
 
 
@@ -442,9 +475,15 @@ def hidden_names(names: Mapping[str, str], version: str) -> list[str]:
     return sorted(shown for shown, path in names.items() if git_quotes(path))
 
 
-def _check(command: Sequence[str], inputs: Inputs, cwd: Path) -> dict:
-    """Run ``safelint check`` from *cwd* and return its JSON document."""
+def _check(command: Sequence[str], inputs: Inputs, cwd: Path, base: str) -> dict:
+    """Run ``safelint check`` from *cwd* and return its JSON document.
+
+    *base* is the merge base. With ``no-worse-than`` it is what each size
+    finding is judged against; it stays resolvable while ``HEAD`` is reset.
+    """
     args = [*command, "check", ".", "--format", "json", "--no-cache"]
+    if inputs.no_worse_than:
+        args.append(f"--no-worse-than={base}")
     if inputs.fail_on:
         args.append(f"--fail-on={inputs.fail_on}")
     if inputs.config:
@@ -489,10 +528,10 @@ def run_safelint(repo: Repo, command: Sequence[str], inputs: Inputs, base: str) 
     """
     head = git_text(repo, ["rev-parse", "HEAD"]).strip()
     if head == base:
-        return _check(command, inputs, repo.root)
+        return _check(command, inputs, repo.root, base)
     git_text(repo, ["reset", "--soft", base])
     try:
-        return _check(command, inputs, repo.root)
+        return _check(command, inputs, repo.root, base)
     finally:
         git_text(repo, ["reset", "--soft", head])
 
@@ -580,7 +619,14 @@ def parse_finding(raw: Mapping[str, object], to_repo_path: Callable[[str], str])
         end_lineno=_int_or_none(raw.get("end_lineno")),
         column_start=_int_or_none(raw.get("column_start")),
         message=str(raw.get("message", "")).translate(Shown.TABLE),
+        note=_baseline_note(raw.get("baseline")),
     )
+
+
+def _baseline_note(baseline: object) -> str:
+    """Return the note of a ``--no-worse-than`` comparison, or "" when the finding has none."""
+    note = baseline.get("note") if isinstance(baseline, dict) else None
+    return str(note).translate(Shown.TABLE) if note else ""
 
 
 def in_scope(finding: Finding, change: Change | None, ranges: Callable[[], list[tuple[int, int]]]) -> bool:
@@ -652,6 +698,9 @@ def annotation(finding: Finding) -> str:
         if finding.column_start and end == finding.lineno:
             properties.append(f"col={finding.column_start}")
     properties.append(f"title={escape_property(f'{finding.code} {finding.rule}'.strip())}")
+    if finding.note:
+        # Judged no worse than at the base: shown, but as a notice, since it does not block.
+        return f"::notice {','.join(properties)}::{escape_data(f'{finding.message} ({finding.note})')}"
     return f"::{finding.severity} {','.join(properties)}::{escape_data(finding.message)}"
 
 
@@ -664,6 +713,8 @@ def skipped_annotation(path: str) -> str:
 def headline(report: Report) -> str:
     """Return the one-line result, shared by the log and the job summary."""
     parts = [f"{report.count(Severity.ERROR)} error(s) and {report.count(Severity.WARNING)} warning(s) on the lines this change touches (fail-on: {report.fail_on})."]
+    if report.no_worse:
+        parts.append(f"{report.no_worse} of them are no worse than at the base and do not block.")
     if report.untouched:
         parts.append(f"{report.untouched} further finding(s) in the changed files are on lines it did not touch and are not reported.")
     if report.skipped_count:
@@ -705,7 +756,8 @@ def summary_html(report: Report, link: Callable[[Finding], tuple[str, int | None
         lines.append("<table><tr><th>Location</th><th>Rule</th><th>Severity</th><th>Message</th></tr>")
         for finding in report.findings[:row_cap]:
             rule = f"{finding.code} {finding.rule}".strip()
-            lines.append(f"<tr><td>{_location(finding, link)}</td><td>{_code(rule)}</td><td>{finding.severity}</td><td>{_code(finding.message)}</td></tr>")
+            message = _code(finding.message) + (f"<br>{_code(finding.note)}" if finding.note else "")
+            lines.append(f"<tr><td>{_location(finding, link)}</td><td>{_code(rule)}</td><td>{finding.severity}</td><td>{message}</td></tr>")
         lines.append("</table>")
     if len(report.findings) > row_cap:
         lines.append(f"<p>{len(report.findings) - row_cap} more finding(s) are not listed here.</p>")
@@ -849,7 +901,9 @@ def placements(report: Report, layout: Layout) -> list[pr_comments.Placement]:
     has another name in the pull request's head (the base branch renamed it),
     gets no review comment; it is still in the summary.
     """
-    errors = [finding for finding in report.findings if finding.severity == Severity.ERROR]
+    # A finding no worse than at the base does not block, so like a warning it
+    # stays in the summary and gets no review comment of its own.
+    errors = [finding for finding in report.findings if finding.severity == Severity.ERROR and not finding.note]
     found = []
     for finding, key in zip(errors, pr_comments.finding_keys(errors), strict=True):
         path = layout.names.get(finding.path)

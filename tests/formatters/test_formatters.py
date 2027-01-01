@@ -120,6 +120,7 @@ def test_json_violation_structure() -> None:
         "column_start": None,
         "column_end": None,
         "suggestions": [],
+        "baseline": None,
     }
 
 
