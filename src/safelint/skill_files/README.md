@@ -25,7 +25,7 @@ Once installed, ask the agent things like:
 
 - "run safelint"
 - "lint my changes with safelint"
-- "do a Power-of-Ten review on src/api/auth.py"
+- "do a safelint review on src/api/auth.py"
 - "safelint check, all files"
 
 …and the skill takes over: invokes `safelint check ... --format json`, parses the output, groups violations by file (and by language when more than one is involved), and offers to walk through fixes.
@@ -238,10 +238,10 @@ src/safelint/skill_files/    # ↑ inside the wheel, located by `safelint skill 
     ├── javascript.md        # JavaScript (Node), runtime presets, JS-rule notes
     ├── typescript.md        # TypeScript / TSX / AssemblyScript, TS-specific rule handling
     ├── java.md              # Java + Spring Boot framework preset, Java-rule notes, SAFE901-904
-    ├── rust.md              # Rust-specific rules and Holzmann-inspired additions
+    ├── rust.md              # Rust-specific rules
     ├── go.md                # Go-specific rules (SAFE209 / SAFE211) and idiomatic adaptations
     ├── php.md               # PHP-specific rules (global keyword, superglobal taint, @ suppression) and idiomatic adaptations
-    ├── c.md                 # C-specific rules (SAFE106 / SAFE310-313 - the Power-of-Ten homecoming) and idiomatic adaptations
+    ├── c.md                 # C-specific rules (SAFE106 / SAFE310-313) and idiomatic adaptations
     └── cpp.md               # C++-specific rules (SAFE315 / SAFE316 + the C family widened) and idiomatic adaptations
 ```
 

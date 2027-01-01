@@ -49,7 +49,7 @@ C++ uses line-comment directives (`//` form): `// nosafe` (all rules on the line
 
 ### C++-only rules
 
-- **[SAFE315 `raw_new_delete`](../configuration/rules.md#safe315-raw_new_delete)** - every `new` / `delete` expression. Prefer `std::make_unique` / `std::make_shared` and RAII. `std::make_unique` contains no `new` expression and never fires; a raw `new` inside a `std::unique_ptr<T>(new T)` argument still fires. Overlaps the widened SAFE310 by design (SAFE310 is the Holzmann no-allocation posture, SAFE315 the modern-ownership posture). Disabled by default.
+- **[SAFE315 `raw_new_delete`](../configuration/rules.md#safe315-raw_new_delete)** - every `new` / `delete` expression. Prefer `std::make_unique` / `std::make_shared` and RAII. `std::make_unique` contains no `new` expression and never fires; a raw `new` inside a `std::unique_ptr<T>(new T)` argument still fires. Overlaps the widened SAFE310 by design (SAFE310 is the no-allocation posture, SAFE315 the modern-ownership posture). Disabled by default.
 - **[SAFE316 `dangerous_casts`](../configuration/rules.md#safe316-dangerous_casts)** - `reinterpret_cast` and `const_cast`, which defeat the type / const system. `static_cast` and `dynamic_cast` are compiler-checked and stay clean. The flagged list is configurable via `dangerous_casts_cpp`. Disabled by default.
 
 ### C-family rules widened to C++

@@ -152,7 +152,7 @@ def test_scope_skips_production_file_entirely(tmp_path: Path) -> None:
 def test_scope_explicitly_off_still_checks_production(tmp_path: Path) -> None:
     """``test_functions_only = false`` restores the whole-codebase reading.
 
-    Holzmann rule 5 read verbatim. It was the shipped default until 2.16.0 and
+    Every function must assert. It was the shipped default until 2.16.0 and
     is still one config line away; see
     ``test_missing_assertions_default_scope.py`` for what the default now does.
     """

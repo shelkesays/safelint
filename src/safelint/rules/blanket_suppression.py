@@ -1,8 +1,7 @@
 """blanket_suppression rule (SAFE603): flag un-scoped suppressions of other analysers.
 
-Holzmann's Power-of-Ten rule 10 ("compile with all warnings enabled and heed
-every warning") has a modern failure mode: not disabling warnings at the
-compiler, but silencing an entire analyser from inside the source - a bare
+Every warning is worth heeding, and the common way to stop heeding them is
+not to disable warnings at the compiler but to silence an entire analyser from inside the source - a bare
 ``# noqa``, a rule-less ``eslint-disable``, ``@SuppressWarnings("all")``, or
 ``#[allow(clippy::all)]``. SAFE603 flags the *blanket* forms while leaving
 *scoped* suppressions (``# noqa: E501``, ``@SuppressWarnings("unchecked")``)
@@ -279,7 +278,7 @@ _COMMENT_DETECTORS_BY_LANG = {
 
 
 class BlanketSuppressionRule(BaseRule):
-    """Flag un-scoped suppressions of other analysers (Power of Ten rule 10)."""
+    """Flag un-scoped suppressions of other analysers."""
 
     name = "blanket_suppression"
     code = "SAFE603"
@@ -320,7 +319,7 @@ class BlanketSuppressionRule(BaseRule):
             return self._make_violation_for_node(
                 filepath,
                 node,
-                'The "@" error-suppression operator silences all errors from this expression - handle the error explicitly instead (Power of Ten rule 10)',
+                'The "@" error-suppression operator silences all errors from this expression - handle the error explicitly instead',
             )
         return None
 
@@ -370,5 +369,5 @@ class BlanketSuppressionRule(BaseRule):
         return self._make_violation_for_node(
             filepath,
             node,
-            f'Blanket suppression "{label}" silences an entire analyser - suppress specific rule codes instead (Power of Ten rule 10)',
+            f'Blanket suppression "{label}" silences an entire analyser - suppress specific rule codes instead',
         )

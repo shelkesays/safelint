@@ -15,7 +15,7 @@ Restart Claude Code (or open a new session). The skill registers automatically. 
 
 - *"run safelint"*
 - *"lint my changes with safelint"*
-- *"do a Power-of-Ten review on `src/api/auth.py`"*
+- *"do a safelint review on `src/api/auth.py`"*
 - *"safelint check, all files"*
 
 The skill takes over: invokes `safelint check ... --format json`, parses the output, groups violations by file (and by language when more than one is involved), and offers to walk through fixes.

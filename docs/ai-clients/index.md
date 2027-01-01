@@ -1,6 +1,6 @@
 # AI client integrations
 
-SafeLint ships skills / project rules for AI coding clients so you can ask the agent things like *"run safelint"*, *"lint my changes"*, or *"do a Power-of-Ten review on src/api/auth.py"* and have it invoke `safelint check` correctly, parse the JSON output, and present the violations in a reviewable format.
+SafeLint ships skills / project rules for AI coding clients so you can ask the agent things like *"run safelint"*, *"lint my changes"*, or *"do a safelint review on src/api/auth.py"* and have it invoke `safelint check` correctly, parse the JSON output, and present the violations in a reviewable format.
 
 ## Quick start
 

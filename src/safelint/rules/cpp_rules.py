@@ -9,7 +9,7 @@ in the other languages, slotted into the existing 3xx band. Both are opt-in
   ``std::make_shared`` and RAII. ``make_unique`` / ``make_shared`` contain no
   ``new_expression`` so they never fire; a raw ``new`` inside a
   ``unique_ptr<T>(new T)`` argument still fires (prefer ``make_unique``). It
-  overlaps with the widened SAFE310 by design - 310 is the Holzmann
+  overlaps with the widened SAFE310 by design - 310 is the
   no-allocation posture, 315 the ownership posture; enabling both double-reports
   (like SAFE205 / SAFE208).
 * **SAFE316** ``dangerous_casts`` (3xx, precedent SAFE306) - ``reinterpret_cast``

@@ -126,7 +126,7 @@ ALL_RULES: list[type[BaseRule]] = [
     # ``execution.order`` in DEFAULTS.
     EmptyErrorCheckRule,
     PanicCallsOutsideTestsRule,
-    # C-only rules - the "Power of Ten homecoming" (1xx / 3xx bands). C-only,
+    # C-only rules (1xx / 3xx bands). C-only,
     # so (like the Rust- and Go-only rules) they are not listed in
     # ``execution.order``. SAFE106 is enabled (severity=warning); the other
     # four are disabled by default.

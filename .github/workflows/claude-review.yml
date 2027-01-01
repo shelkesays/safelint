@@ -59,7 +59,7 @@ jobs:
             PR NUMBER: ${{ github.event.pull_request.number }}
 
             You are reviewing a pull request for safelint, a Tree-sitter based
-            static analysis tool implementing Holzmann's Power of Ten rules
+            static analysis tool that keeps code simple and uniform for AI agents
             across multiple languages. Start from `gh pr diff`.
 
             Review ONLY for these classes of issue, in priority order:

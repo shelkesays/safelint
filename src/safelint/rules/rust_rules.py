@@ -6,8 +6,7 @@ closest theme, per the SafeLint rule-numbering policy in CLAUDE.md.
 Each rule is disabled by default; opt in via
 ``[tool.safelint.rules.<name>] enabled = true``.
 
-**Function shape (1xx)** - Holzmann rule 6 (smallest scope) and
-rule 1/7 (well-defined operations):
+**Function shape (1xx)** - smallest scope and well-defined operations:
 
 * **SAFE110** ``needless_mut`` - flags ``let mut x = ...`` where ``x``
   is never reassigned, never has ``&mut`` taken, and is never used
@@ -18,7 +17,7 @@ rule 1/7 (well-defined operations):
   release-mode-only in Rust; ``checked_*`` / ``wrapping_*`` /
   ``saturating_*`` makes the choice explicit.
 
-**Error handling (2xx)** - Holzmann rule 7 (check return values):
+**Error handling (2xx)** - check every result:
 
 * **SAFE204** ``panic_macros_outside_tests`` - flags ``panic!`` /
   ``todo!`` / ``unimplemented!`` macros in non-test code.
@@ -36,8 +35,8 @@ rule 1/7 (well-defined operations):
   (nullable-method-specific); catches bare ``let r = foo(); r.unwrap();``
   cases the narrow rules miss.
 
-**Side effects / state (3xx)** - Holzmann rule 1/6/7 (well-defined
-operations, smallest scope, checked conversions):
+**Side effects / state (3xx)** - well-defined operations, smallest
+scope, checked conversions:
 
 * **SAFE306** ``dangerous_mem_ops`` - flags calls to
   ``std::mem::transmute`` / ``forget`` / ``zeroed`` /
@@ -45,7 +44,7 @@ operations, smallest scope, checked conversions):
 * **SAFE307** ``interior_mutable_static`` - flags ``static`` items whose
   type provides safe interior mutability (``Mutex`` / ``RwLock`` /
   ``OnceLock`` / ``Atomic*`` / ``lazy_static!``), the safe-code global
-  mutable state SAFE602's ``unsafe`` gate never sees (Holzmann rule 6).
+  mutable state SAFE602's ``unsafe`` gate never sees.
 * **SAFE308** ``truncating_as_cast`` - flags ``as u8`` / ``as u16``
   / ``as u32`` / ``as i32`` casts. Silently truncates in Rust;
   ``TryFrom`` / ``try_into()`` makes the failure mode explicit.
@@ -1276,7 +1275,7 @@ class UnloggedErrorBranchRule(BaseRule):
 class ResultUnwrapOutsideTestsRule(BaseRule):
     """Flag ``.unwrap()`` / ``.expect()`` / ``.unwrap_unchecked()`` outside test code.
 
-    The broad Holzmann-rule-7 ("check return values") form for Rust.
+    The broad "check every result" form for Rust.
     Narrower siblings:
 
     * SAFE205 (``lock_poisoning_ignored``) - lock-specific
@@ -1680,7 +1679,7 @@ def _first_named_child_is(name: str, node: tree_sitter.Node) -> bool:
 class NeedlessMutRule(BaseRule):
     """Flag ``let mut x = ...`` where ``x`` is never reassigned or mutably referenced.
 
-    Holzmann rule 6 (smallest scope / least privilege). Rust's
+    Smallest scope / least privilege. Rust's
     default-immutable design encourages declaring ``mut`` only when
     truly needed; needless ``mut`` widens the surface for accidental
     mutation and obscures which variables are actually meant to
@@ -1901,8 +1900,8 @@ def _type_text_has_interior_mutable(type_text: str, names: frozenset[str]) -> bo
 class InteriorMutableStaticRule(BaseRule):
     """Flag ``static`` items whose type provides safe interior mutability.
 
-    Holzmann rule 6 (declare data at the smallest possible scope) bans
-    global mutable state. Rust's ``static mut`` route requires ``unsafe``
+    Data belongs at the smallest possible scope, so global mutable
+    state is flagged. Rust's ``static mut`` route requires ``unsafe``
     and is therefore already audit-gated by SAFE602, but the idiomatic
     route - a plain ``static`` holding a ``Mutex`` / ``RwLock`` /
     ``OnceLock`` / ``Atomic*`` / ``lazy_static!`` - is entirely safe code
@@ -1945,7 +1944,7 @@ class InteriorMutableStaticRule(BaseRule):
             return self._make_violation_for_node(
                 filepath,
                 node,
-                "lazy_static! declares lazily-initialised global mutable state - prefer passing state explicitly or scoping it to the consumer (Power of Ten rule 6)",
+                "lazy_static! declares lazily-initialised global mutable state - prefer passing state explicitly or scoping it to the consumer",
             )
         if node.type != _rust.STATIC_ITEM or _static_item_is_mutable_specifier(node):
             return None
@@ -1957,5 +1956,5 @@ class InteriorMutableStaticRule(BaseRule):
         return self._make_violation_for_node(
             filepath,
             node,
-            f'Static "{static_name}" uses interior mutability ({node_text(type_node)}) - global mutable state defeats smallest-scope reasoning (Power of Ten rule 6)',
+            f'Static "{static_name}" uses interior mutability ({node_text(type_node)}) - global mutable state defeats smallest-scope reasoning',
         )

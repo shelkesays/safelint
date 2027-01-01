@@ -123,7 +123,7 @@ repos:
         files: ^(src|scripts)/
 
   # ---------------------------------------------------------------------------
-  # SafeLint - Holzmann-inspired safety rules
+  # SafeLint
   # Self-development hook: runs the in-tree code via `uv run safelint`,
   # not the published release. Avoids drift between hook and source while
   # iterating on safelint itself. Downstream consumers should pin

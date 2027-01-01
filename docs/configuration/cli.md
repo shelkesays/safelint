@@ -8,7 +8,7 @@ SafeLint's CLI mirrors ruff's: every command can be invoked positionally (`safel
 
 ```text
 $ safelint --help
-SafeLint: Holzmann-inspired safety lint rules and pre-commit integration for Python, JavaScript, and TypeScript.
+SafeLint: structural lint rules that keep code simple for AI agents, with pre-commit integration.
 
 Usage: safelint [OPTIONS] <COMMAND>
 

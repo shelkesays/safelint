@@ -1,4 +1,4 @@
-"""Power-of-Ten behavioural pin for C - representative cases, not exhaustive.
+"""Behavioural pin for C - representative cases, not exhaustive.
 
 Written by the v2.7.0 post-release audit as a compact cross-rule regression
 lock: if a future refactor (notably the C++ widening) changes one of these
@@ -78,7 +78,7 @@ _CASES = [
 
 
 @pytest.mark.parametrize(["label", "src", "code", "fires"], _CASES, ids=[c[0] for c in _CASES])
-def test_c_power_of_ten_pin(label: str, src: str, code: str, fires: bool, tmp_path: Path) -> None:  # noqa: FBT001 - `fires` is parametrized test data, not a flag argument
+def test_c_behaviour_pin(label: str, src: str, code: str, fires: bool, tmp_path: Path) -> None:  # noqa: FBT001 - `fires` is parametrized test data, not a flag argument
     """Each audited C behaviour holds exactly as shipped in v2.7.0."""
     sample = tmp_path / "pin.c"
     sample.write_text(src, encoding="utf-8")

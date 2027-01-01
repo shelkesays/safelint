@@ -644,7 +644,7 @@ class GlobalMutationRule(BaseRule):
     ignore or ``//nosafe`` if desired.
 
     The rule's intent ("don't keep shared mutable state at module / global
-    scope", Holzmann rule 6) is the same across languages even though the
+    scope") is the same across languages even though the
     syntactic shape differs.
     """
 
@@ -843,7 +843,7 @@ class GlobalMutationRule(BaseRule):
             self._make_violation_for_node(
                 filepath,
                 name,
-                f'Static data member "{node_text(name)}" is translation-unit-shared mutable state - use `const` / `constexpr` if it never changes (Power of Ten rule 6)',
+                f'Static data member "{node_text(name)}" is translation-unit-shared mutable state - use `const` / `constexpr` if it never changes',
             )
             for name in names
         ]
@@ -894,7 +894,7 @@ class GlobalMutationRule(BaseRule):
                     self._make_violation_for_node(
                         filepath,
                         ident,
-                        f'File-scope variable "{node_text(ident)}" is shared mutable state - scope it to its consumer, or use `const` if it never changes (Power of Ten rule 6)',
+                        f'File-scope variable "{node_text(ident)}" is shared mutable state - scope it to its consumer, or use `const` if it never changes',
                     )
                 )
         return out
@@ -980,7 +980,7 @@ class GlobalMutationRule(BaseRule):
             self._make_violation_for_node(
                 filepath,
                 ident,
-                f'Package-level var "{node_text(ident)}" is mutated after its declaration, so it is shared mutable state - scope it to its consumer (Power of Ten rule 6)',
+                f'Package-level var "{node_text(ident)}" is mutated after its declaration, so it is shared mutable state - scope it to its consumer',
             )
             for ident in spec.named_children
             if ident.type == _go.IDENTIFIER and node_text(ident) != _go.BLANK_IDENTIFIER and node_text(ident) in mutated
@@ -1027,7 +1027,7 @@ class GlobalMutationRule(BaseRule):
                 self._make_violation_for_node(
                     filepath,
                     child,
-                    f'Non-final static field "{field_name}" is shared mutable state - declare it `final`, or scope the state to its consumer (Power of Ten rule 6)',
+                    f'Non-final static field "{field_name}" is shared mutable state - declare it `final`, or scope the state to its consumer',
                 )
             )
         return out
@@ -1116,7 +1116,7 @@ class GlobalMutationRule(BaseRule):
                 self._make_violation_for_node(
                     filepath,
                     node,
-                    f'Write to "{node_text(target)}" mutates the $GLOBALS superglobal - shared state must not be mutated (Power of Ten rule 6)',
+                    f'Write to "{node_text(target)}" mutates the $GLOBALS superglobal - shared state must not be mutated',
                 )
             )
         return out
@@ -1668,9 +1668,8 @@ def _captured_in_loop(references: list[tree_sitter.Node], loop: tree_sitter.Node
 class WideScopeDeclarationRule(BaseRule):
     """Reject ``var`` declarations - prefer ``let`` / ``const`` for narrower scope.
 
-    Holzmann's Power-of-Ten Rule 6 ("Declare variables at the smallest
-    possible scope") is C-flavoured but maps cleanly to a real
-    JavaScript hazard: ``var`` is *function-scoped* and hoists to the
+    Variables belong at the smallest possible scope, and JavaScript has
+    a real hazard here: ``var`` is *function-scoped* and hoists to the
     top of the enclosing function (or module), while ``let`` / ``const``
     are *block-scoped*. A ``var`` declared in one branch is visible
     in every other branch of the same function - a classic source

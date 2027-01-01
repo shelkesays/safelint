@@ -1,8 +1,7 @@
 """no_recursion rule (SAFE105): flag direct self-recursive function calls.
 
-Holzmann's Power-of-Ten rule 1 ("restrict all code to very simple control
-flow constructs") bans recursion outright. The rationale: recursion plus the
-absence of a guaranteed bound turns the call stack itself into an unbounded
+Recursion is banned outright to keep control flow simple. The rationale:
+recursion plus the absence of a guaranteed bound turns the call stack itself into an unbounded
 resource, so worst-case stack depth (and therefore termination and memory
 behaviour) cannot be proven by inspection. An explicit loop with a worklist
 makes the bound visible.
@@ -84,8 +83,8 @@ _FUNCTION_TYPES_BY_LANG: dict[str, frozenset[str]] = {
 #: ``scoped_call_expression`` for ``self::foo()`` / ``static::foo()``), so
 #: the value is a set. Constructor calls (``new_expression`` /
 #: ``object_creation_expression``) are deliberately excluded - constructing
-#: an instance is not a self-recursive *function* call in the sense rule 1
-#: cares about.
+#: an instance is not a self-recursive *function* call in the sense this
+#: rule cares about.
 _CALL_TYPES_BY_LANG: dict[str, frozenset[str]] = {
     "python": frozenset({_py.CALL}),
     "javascript": frozenset({_js.CALL_EXPRESSION}),
@@ -903,7 +902,7 @@ def _java_accepts_arity(shape: tuple[int, bool], arg_count: int) -> bool:
 
 def _certain_message(func_name: str) -> str:
     """Build the message for a call that can only be a self-call."""
-    return f'Function "{func_name}" calls itself; recursion has no guaranteed stack bound (Power of Ten rule 1) - refactor to an explicit loop or worklist'
+    return f'Function "{func_name}" calls itself; recursion has no guaranteed stack bound - refactor to an explicit loop or worklist'
 
 
 def _ambiguous_message(func_name: str) -> str:
@@ -925,7 +924,7 @@ def _ambiguous_message(func_name: str) -> str:
     return (
         f'Function "{func_name}" calls "{func_name}", which is overloaded in this type, so the target cannot be '
         f"resolved without type information; if it is this method, recursion has no guaranteed stack bound "
-        f"(Power of Ten rule 1) - refactor to an explicit loop or worklist"
+        f"- refactor to an explicit loop or worklist"
     )
 
 
@@ -1022,7 +1021,7 @@ def _bare_call_rules_out_self(call_node: tree_sitter.Node, facts: _FunctionFacts
 
 
 class NoRecursionRule(BaseRule):
-    """Flag functions that call themselves directly (Power of Ten rule 1)."""
+    """Flag functions that call themselves directly."""
 
     name = "no_recursion"
     code = "SAFE105"

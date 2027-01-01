@@ -1,14 +1,13 @@
-"""C-only rules - the "Power of Ten homecoming".
+"""C-only rules for goto, heap allocation, macros and pointers.
 
-C is Holzmann's original target language, so several clauses every other
-language *adapts away* apply literally here. These five rules express them
-directly, slotted by category into the existing 1xx-3xx bands:
+C has constructs no other supported language has. These five rules cover
+them, slotted by category into the existing 1xx-3xx bands:
 
-* **SAFE106** ``nonlocal_jumps`` (1xx, rule 1 literal) - every ``goto`` and
+* **SAFE106** ``nonlocal_jumps`` (1xx) - every ``goto`` and
   every ``setjmp`` / ``longjmp`` family call. **Enabled, severity=warning**:
   ``goto err`` cleanup chains are idiomatic, so it surfaces without blocking;
   annotate sanctioned cleanups with ``// nosafe: SAFE106``.
-* **SAFE310** ``dynamic_allocation`` (3xx, rule 3 literal) - calls to the
+* **SAFE310** ``dynamic_allocation`` (3xx) - calls to the
   ``malloc`` family. Disabled by default (embedded / safety-critical opt-in).
 * **SAFE311** ``complex_macro`` (3xx, rule 8) - function-like macros using
   token paste (``##``) or ``__VA_ARGS__``, and object-like macros whose
@@ -56,7 +55,7 @@ if TYPE_CHECKING:
 
 
 class NonlocalJumpsRule(BaseRule):
-    """Flag ``goto`` statements and ``setjmp`` / ``longjmp`` family calls (Power of Ten rule 1)."""
+    """Flag ``goto`` statements and ``setjmp`` / ``longjmp`` family calls."""
 
     name = "nonlocal_jumps"
     code = "SAFE106"
@@ -74,7 +73,7 @@ class NonlocalJumpsRule(BaseRule):
                     self._make_violation_for_node(
                         filepath,
                         node,
-                        "`goto` is a non-local jump - restrict control flow to structured constructs (Power of Ten rule 1); annotate a sanctioned `goto err` cleanup with `// nosafe: SAFE106`",
+                        "`goto` is a non-local jump - restrict control flow to structured constructs; annotate a sanctioned `goto err` cleanup with `// nosafe: SAFE106`",
                     )
                 )
             elif node.type == _c.CALL_EXPRESSION and call_name(node) in jump_calls:
@@ -82,7 +81,7 @@ class NonlocalJumpsRule(BaseRule):
                     self._make_violation_for_node(
                         filepath,
                         node,
-                        f'"{call_name(node)}()" performs a non-local jump - it bypasses structured control flow (Power of Ten rule 1)',
+                        f'"{call_name(node)}()" performs a non-local jump - it bypasses structured control flow',
                     )
                 )
         return violations
@@ -94,7 +93,7 @@ class NonlocalJumpsRule(BaseRule):
 
 
 class DynamicAllocationRule(BaseRule):
-    """Flag heap allocation / free calls - rule 3 bans dynamic memory after init."""
+    """Flag heap allocation / free calls - no dynamic memory after initialisation."""
 
     name = "dynamic_allocation"
     code = "SAFE310"
@@ -110,9 +109,9 @@ class DynamicAllocationRule(BaseRule):
             # C++ ``new`` / ``delete`` are dedicated expression nodes, not calls.
             if node.type in (_cpp.NEW_EXPRESSION, _cpp.DELETE_EXPRESSION):
                 message = (
-                    "`new` performs dynamic heap allocation - prefer static / stack allocation or a scoped owner after initialisation (Power of Ten rule 3)"
+                    "`new` performs dynamic heap allocation - prefer static / stack allocation or a scoped owner after initialisation"
                     if node.type == _cpp.NEW_EXPRESSION
-                    else "`delete` frees dynamically allocated heap memory - prefer static / stack allocation or a scoped owner (RAII) that releases automatically (Power of Ten rule 3)"
+                    else "`delete` frees dynamically allocated heap memory - prefer static / stack allocation or a scoped owner (RAII) that releases automatically"
                 )
                 violations.append(self._make_violation_for_node(filepath, node, message))
                 continue
@@ -124,7 +123,7 @@ class DynamicAllocationRule(BaseRule):
                     self._make_violation_for_node(
                         filepath,
                         node,
-                        f'"{name}()" allocates / frees heap memory - prefer static or stack allocation after initialisation (Power of Ten rule 3)',
+                        f'"{name}()" allocates / frees heap memory - prefer static or stack allocation after initialisation',
                     )
                 )
         return violations
@@ -197,7 +196,7 @@ def _is_unbalanced(text: str) -> bool:
 
 
 class ComplexMacroRule(BaseRule):
-    """Flag function-like macros using ``##`` / ``__VA_ARGS__`` and unbalanced object-like macros (rule 8)."""
+    """Flag function-like macros using ``##`` / ``__VA_ARGS__`` and unbalanced object-like macros."""
 
     name = "complex_macro"
     code = "SAFE311"
@@ -218,12 +217,12 @@ class ComplexMacroRule(BaseRule):
         if node.type == _c.PREPROC_FUNCTION_DEF:
             text = _macro_replacement_text(node)
             if "##" in text:
-                return "Function-like macro uses token pasting (`##`) - macros must be simple, complete syntactic units (Power of Ten rule 8)"
+                return "Function-like macro uses token pasting (`##`) - macros must be simple, complete syntactic units"
             if "__VA_ARGS__" in text:
-                return "Variadic macro (`__VA_ARGS__`) - macros must be simple, complete syntactic units (Power of Ten rule 8)"
+                return "Variadic macro (`__VA_ARGS__`) - macros must be simple, complete syntactic units"
             return None
         if node.type == _c.PREPROC_DEF and _is_unbalanced(_macro_replacement_text(node)):
-            return "Object-like macro replacement is not a complete syntactic unit (unbalanced brackets) - macros must be simple (Power of Ten rule 8)"
+            return "Object-like macro replacement is not a complete syntactic unit (unbalanced brackets) - macros must be simple"
         return None
 
 
@@ -281,13 +280,13 @@ def _is_include_guard(node: tree_sitter.Node) -> bool:
 
 
 class ConditionalCompilationRule(BaseRule):
-    """Flag ``#if`` / ``#ifdef`` / ``#ifndef`` beyond include guards - each doubles the test matrix (rule 8)."""
+    """Flag ``#if`` / ``#ifdef`` / ``#ifndef`` beyond include guards - each doubles the test matrix."""
 
     name = "conditional_compilation"
     code = "SAFE312"
     language = ("c", "cpp")
 
-    _MESSAGE: ClassVar[str] = "Conditional compilation directive - each `#if` / `#ifdef` doubles the build configurations to test (Power of Ten rule 8); prefer runtime configuration"
+    _MESSAGE: ClassVar[str] = "Conditional compilation directive - each `#if` / `#ifdef` doubles the build configurations to test; prefer runtime configuration"
 
     def check_file(self, filepath: str, tree: tree_sitter.Tree) -> list[Violation]:
         """Flag every conditional-compilation directive that is not an include guard."""
@@ -312,7 +311,7 @@ def _pointer_depth(declarator: tree_sitter.Node | None) -> int:
 
 
 class RestrictedPointersRule(BaseRule):
-    """Flag multi-level pointers (``int **p``) and function-pointer declarators (Power of Ten rule 9)."""
+    """Flag multi-level pointers (``int **p``) and function-pointer declarators."""
 
     name = "restricted_pointers"
     code = "SAFE313"
@@ -340,10 +339,10 @@ class RestrictedPointersRule(BaseRule):
         if node.type == _c.FUNCTION_DECLARATOR:
             inner = node.child_by_field_name("declarator")
             if inner is not None and inner.type == _c.PARENTHESIZED_DECLARATOR:
-                return "Function-pointer declarator - rule 9 restricts pointer use to a single level of dereferencing (Power of Ten rule 9)"
+                return "Function-pointer declarator - a call through a pointer hides its target from readers and call-graph analysis"
             return None
         if node.type == _c.POINTER_DECLARATOR:
             parent = node.parent
             if (parent is None or parent.type != _c.POINTER_DECLARATOR) and _pointer_depth(node) > 1:
-                return "Declarator has more than one level of pointer indirection - rule 9 restricts pointers to a single dereference (Power of Ten rule 9)"
+                return "Declarator has more than one level of pointer indirection - keep pointers to a single dereference"
         return None

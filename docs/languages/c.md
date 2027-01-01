@@ -1,6 +1,6 @@
 # C
 
-C is Holzmann's original "Power of Ten" target language. Several clauses that every other language *adapts away* apply literally to C, so it gains a dedicated set of new language-specific rules: the **five C-family rules** (the "homecoming", shared with C++) express rules 1, 3, 8, and 9 directly. New in v2.7.0.
+C has constructs no other supported language has (`goto`, manual heap allocation, a real preprocessor, raw pointers), so it gains a dedicated set of language-specific rules: the **five C-family rules** (shared with C++). New in v2.7.0.
 
 ## File extensions
 
@@ -101,15 +101,15 @@ C uses line-comment directives (`//` form): `// nosafe` (all rules on the line),
 | [SAFE801](../configuration/rules.md#safe801-tainted_sink) | tainted_sink | `argv` / `getenv` / ... into `system` / `strcpy` / ... Disabled by default. |
 | [SAFE802](../configuration/rules.md#safe802-return_value_ignored) | return_value_ignored | Discarded `fclose` / `fwrite` / ...; `(void)f()` exempt. Disabled by default. |
 
-### C-family rules (the Power-of-Ten homecoming)
+### C-family rules
 
-| Code | Rule | Holzmann rule | Default | Behaviour |
-|------|------|---------------|---------|-----------|
-| [SAFE106](../configuration/rules.md#safe106-nonlocal_jumps) | nonlocal_jumps | 1 | **enabled (warning)** | Every `goto` and every `setjmp` / `longjmp` / `sigsetjmp` / `siglongjmp` call. Idiomatic `goto err` surfaces without blocking; annotate with `// nosafe: SAFE106`. |
-| [SAFE310](../configuration/rules.md#safe310-dynamic_allocation) | dynamic_allocation | 3 | disabled | Calls to the `malloc` family (`malloc` / `calloc` / `realloc` / `aligned_alloc` / `free` / `strdup`). |
-| [SAFE311](../configuration/rules.md#safe311-complex_macro) | complex_macro | 8 | disabled | Function-like macros using `##` or `__VA_ARGS__`, and object-like macros whose replacement is not a balanced syntactic unit. |
-| [SAFE312](../configuration/rules.md#safe312-conditional_compilation) | conditional_compilation | 8 | disabled | Every `#if` / `#ifdef` / `#ifndef` beyond the include-guard idiom. |
-| [SAFE313](../configuration/rules.md#safe313-restricted_pointers) | restricted_pointers | 9 | disabled | Declarators with more than one pointer level (`int **p`) and function-pointer declarators. |
+| Code | Rule | Default | Behaviour |
+|------|------|---------|-----------|
+| [SAFE106](../configuration/rules.md#safe106-nonlocal_jumps) | nonlocal_jumps | **enabled (warning)** | Every `goto` and every `setjmp` / `longjmp` / `sigsetjmp` / `siglongjmp` call. Idiomatic `goto err` surfaces without blocking; annotate with `// nosafe: SAFE106`. |
+| [SAFE310](../configuration/rules.md#safe310-dynamic_allocation) | dynamic_allocation | disabled | Calls to the `malloc` family (`malloc` / `calloc` / `realloc` / `aligned_alloc` / `free` / `strdup`). |
+| [SAFE311](../configuration/rules.md#safe311-complex_macro) | complex_macro | disabled | Function-like macros using `##` or `__VA_ARGS__`, and object-like macros whose replacement is not a balanced syntactic unit. |
+| [SAFE312](../configuration/rules.md#safe312-conditional_compilation) | conditional_compilation | disabled | Every `#if` / `#ifdef` / `#ifndef` beyond the include-guard idiom. |
+| [SAFE313](../configuration/rules.md#safe313-restricted_pointers) | restricted_pointers | disabled | Declarators with more than one pointer level (`int **p`) and function-pointer declarators. |
 
 ### Rules not registered for C
 
@@ -127,7 +127,7 @@ C uses line-comment directives (`//` form): `// nosafe` (all rules on the line),
 - `(void)f()` (the explicit-discard cast) wraps the call in a `cast_expression`, so SAFE802 does not fire on it.
 - `argv` enters taint analysis via function-parameter seeding; `argv[1]` keeps the taint.
 - SAFE313 fires on `char **argv` (a two-level pointer) - intentional for the strict, opt-in rule.
-- SAFE313 is a syntactic declarator check: a pointer level hidden behind a `typedef` (`typedef int *intp; intp *pp;`) or a macro is not counted - the paper's no-hidden-dereference clause needs type resolution and is a documented gap.
+- SAFE313 is a syntactic declarator check: a pointer level hidden behind a `typedef` (`typedef int *intp; intp *pp;`) or a macro is not counted - catching a hidden dereference needs type resolution and is a documented gap.
 
 ## Configuration
 

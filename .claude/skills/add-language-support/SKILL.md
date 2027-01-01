@@ -100,8 +100,6 @@ preset). Part C lists the conventions and the validation gate shared by both.
 - [ ] `README.md` + `docs/index.md`: language tables, the "Rule coverage"
       paragraph, and every count ("N rules", "N languages", "the
       all-five-languages set" wording will need rewording at six languages).
-- [ ] `docs/power-of-ten.md`: per-language fidelity notes if the language
-      changes any Holzmann-rule mapping (e.g. its analogue of rule 8/9).
 - [ ] **Config examples in BOTH forms** for every new `_<lang>` key:
       `[tool.safelint.rules.<rule>]` (pyproject.toml) and `[rules.<rule>]`
       (standalone safelint.toml). Check `docs/configuration/toml.md` too if

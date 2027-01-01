@@ -1719,7 +1719,7 @@ def _build_hook_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         prog="safelint",
-        description="AI Safety pre-commit hook (Holzmann rules)",
+        description="safelint: structural lint rules for AI-agent-friendly code",
     )
     _build_common_args(parser)
     parser.add_argument("files", nargs="*", help=argparse.SUPPRESS)
@@ -2130,7 +2130,7 @@ def _print_main_help() -> None:
     experience. Colour is auto-disabled when stdout is not a TTY (see
     ``_c``), so piping to a file produces clean text.
     """
-    tagline = _c("SafeLint", _BOLD, _GREEN) + ": Holzmann-inspired safety lint rules and pre-commit integration for Python, JavaScript, and TypeScript."
+    tagline = _c("SafeLint", _BOLD, _GREEN) + ": structural lint rules that keep code simple for AI agents, with pre-commit integration."
     print(tagline)
     print()
     print(f"{_c('Usage:', _BOLD)} {_c('safelint', _CYAN)} [OPTIONS] <COMMAND>")

@@ -167,10 +167,10 @@ def test_lowercase_prefixes_do_not_apply_to_go(tmp_path: Path) -> None:
 
 
 def test_min_assertions_two_applies_to_go(tmp_path: Path) -> None:
-    """The Holzmann-strict threshold counts Go assertions like any other language."""
+    """The strict two-assertion threshold counts Go assertions like any other language."""
     sample = _write(tmp_path, 'func TestOne(t *testing.T) { t.Errorf("one") }\n')
     engine = _engine({"rules": {"missing_assertions": {"min_assertions": 2}}})
-    assert _safe601(engine, sample) == ['Function "TestOne" has 1 assertion(s), minimum is 2 (Holzmann rule 5 asks for two per function)']
+    assert _safe601(engine, sample) == ['Function "TestOne" has 1 assertion(s), minimum is 2']
 
 
 def test_assertion_receivers_are_configurable(tmp_path: Path) -> None:

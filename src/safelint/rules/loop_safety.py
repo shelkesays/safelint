@@ -332,7 +332,7 @@ def _c_has_goto_exit(loop_node: tree_sitter.Node) -> bool:
 
     A ``goto`` whose target label is defined *within* the loop body is intra-loop
     control flow (a jump to a label still inside the loop), not an exit, so it
-    does not satisfy rule 5's bound requirement - a ``while (1)`` that only ever
+    does not satisfy the bound requirement - a ``while (1)`` that only ever
     jumps back inside itself is still unbounded. Only a ``goto`` targeting a label
     outside the loop counts as an exit. Nested function bodies are skipped.
     """

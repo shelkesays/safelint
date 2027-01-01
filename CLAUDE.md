@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project overview
 
-SafeLint is a static analysis tool that enforces Holzmann "Power of Ten" safety rules adapted for Python, JavaScript, TypeScript (including TSX / AssemblyScript), Java (with a Spring Boot framework preset), Rust, and Go. It uses Tree-sitter (not Python's `ast` module) for parsing; this matters for any rule work because rules walk Tree-sitter trees, not AST nodes. The tool ships as both a CLI (`safelint`) and a pre-commit hook, and lints itself in CI.
+SafeLint is a static analysis tool that keeps code simple and uniform enough for AI agents (and people) to work in reliably, running alongside ruff / eslint rather than replacing them. It covers Python, JavaScript, TypeScript (including TSX / AssemblyScript), Java (with a Spring Boot framework preset), Rust, and Go. It uses Tree-sitter (not Python's `ast` module) for parsing; this matters for any rule work because rules walk Tree-sitter trees, not AST nodes. The tool ships as both a CLI (`safelint`) and a pre-commit hook, and lints itself in CI.
 
 ## Common commands
 

@@ -1,4 +1,4 @@
-"""Tests for the five C-only rules (the "Power of Ten homecoming").
+"""Tests for the five C-only rules.
 
 SAFE106 nonlocal_jumps (enabled, warning), SAFE310 dynamic_allocation,
 SAFE311 complex_macro, SAFE312 conditional_compilation, SAFE313
