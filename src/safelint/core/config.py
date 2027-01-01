@@ -186,7 +186,7 @@ DEFAULTS: dict[str, Any] = {
         "nesting_depth": {"enabled": True, "max_depth": 2, "severity": "error"},
         "max_arguments": {"enabled": True, "max_args": 7, "severity": "error"},
         "complexity": {"enabled": True, "max_complexity": 10, "severity": "error"},
-        # Holzmann rule 1 bans recursion. Default-enabled at warning severity
+        # Recursion has no stack bound. Default-enabled at warning severity
         # (mirrors unbounded_loops): direct self-recursion is flagged so the
         # stack bound is made explicit, but it does not block a local run.
         "no_recursion": {"enabled": True, "severity": "warning"},
@@ -275,13 +275,12 @@ DEFAULTS: dict[str, Any] = {
             ],
         },
         # JavaScript-only: prefer ``let`` / ``const`` over ``var`` for
-        # block scope. Holzmann Power-of-Ten Rule 6 ("declare variables
-        # at the smallest possible scope") translated to JS's actual
-        # scope-control mechanism. No Python equivalent - Python lacks
+        # block scope: a variable declared at the smallest possible scope,
+        # using JS's actual scope-control mechanism. No Python equivalent - Python lacks
         # the var/let/const distinction.
         "wide_scope_declaration": {"enabled": True, "severity": "warning"},
-        # Holzmann rule 8 (restrict the preprocessor) adapted to dynamic code
-        # execution / reflection. Structural detection (no dataflow) - the
+        # Dynamic code execution / reflection: code no reader or analyser can
+        # see before it runs. Structural detection (no dataflow) - the
         # complement of SAFE801's taint-gated view. Disabled by default
         # because reflection-heavy frameworks and plugin loaders are noisy.
         # Per-language call lists use the ``_<lang>`` suffix convention
@@ -788,8 +787,7 @@ DEFAULTS: dict[str, Any] = {
             "enabled": False,
             "severity": "warning",
             # Minimum assertions per function. Default 1 keeps noise low;
-            # Holzmann's rule 5 asks for a density of two per function, so
-            # paper-strict projects set ``min_assertions = 2``.
+            # projects that want a denser check set ``min_assertions = 2``.
             "min_assertions": 1,
             # Scope the rule to test functions only. ``true`` since 2.16.0
             # (#163): the rule reads SAFE601 as "tests must assert something".
@@ -806,9 +804,8 @@ DEFAULTS: dict[str, Any] = {
             # 157 of 233 on spring-petclinic, 154 of 232 on a JS app, 624 of 679
             # on a Rust binary. A getter, a trait conversion and an alembic
             # migration hook asserting nothing is correct design, so the signal
-            # that remained was unusable on a first run. Holzmann's rule 5 does
-            # ask for production assertions, and a project that wants the paper
-            # reading verbatim sets this back to ``false``; the shipped default
+            # that remained was unusable on a first run. A project that wants
+            # assertions in production code too sets this back to ``false``; the shipped default
             # is the reading that a new user can act on.
             "test_functions_only": True,
             # Name prefixes that mark a function as a test (used only when
@@ -1115,7 +1112,7 @@ DEFAULTS: dict[str, Any] = {
             # used in property-based test code. ``panic!`` / ``todo!`` /
             # ``unreachable!`` / ``unimplemented!`` are intentionally
             # NOT in the defaults: they're failure-exit markers, not
-            # invariant assertions in the Power of Ten sense - projects
+            # invariant assertions - projects
             # that want them counted can add them via
             # ``assertion_calls_rust``.
             "assertion_calls_rust": [
@@ -1202,7 +1199,7 @@ DEFAULTS: dict[str, Any] = {
                 "require",
             ],
             # C: the literal ``assert(...)`` macro from ``<assert.h>`` - the
-            # paper's own example language finally gets rule 5 verbatim. Parses
+            # standard C assertion. Parses
             # as a plain ``call_expression``; ``call_name`` resolves it. Add a
             # project's unit-test assertion macros (e.g. ``ck_assert``,
             # ``TEST_ASSERT``) via config if needed.
@@ -1218,7 +1215,7 @@ DEFAULTS: dict[str, Any] = {
         },
         "test_existence": {"enabled": False, "test_dirs": ["tests", "test", "__tests__", "spec"], "severity": "warning"},
         "test_coupling": {"enabled": False, "test_dirs": ["tests", "test", "__tests__", "spec"], "severity": "warning"},
-        # Holzmann rule 10 (heed every warning) adapted to blanket suppressions
+        # Every warning is worth heeding, so this flags blanket suppressions
         # of OTHER analysers - bare flake8 noqa, rule-less ``eslint-disable``,
         # ``@SuppressWarnings("all")``, ``#[allow(clippy::all)]``. Scoped
         # suppressions are clean; safelint's own nosafe directives are never
@@ -2177,7 +2174,7 @@ DEFAULTS: dict[str, Any] = {
             ],
         },
         "undocumented_unsafe": {"enabled": False, "severity": "warning"},
-        # Holzmann rule 6 (smallest scope) for Rust's safe interior-mutable
+        # Smallest-scope state for Rust's safe interior-mutable
         # statics (Mutex / RwLock / OnceLock / Atomic* / lazy_static!), which
         # SAFE602's unsafe gate never sees. Disabled by default - global
         # interior-mutable state is sometimes a deliberate design choice.
@@ -2230,7 +2227,8 @@ DEFAULTS: dict[str, Any] = {
             # ``Exit``) if your project treats those as panic-equivalent.
             "panic_calls_go": ["panic"],
         },
-        # C-only rules (the "Power of Ten homecoming"). SAFE106 is enabled at
+        # C-family rules (goto, heap allocation, macros, conditional
+        # compilation, pointer levels). SAFE106 is enabled at
         # warning severity (``goto err`` cleanup is idiomatic, so it surfaces
         # without blocking ``--fail-on=error``); the other four are opt-in.
         "nonlocal_jumps": {

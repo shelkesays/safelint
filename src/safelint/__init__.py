@@ -1,4 +1,4 @@
-"""safelint - Holzmann-inspired safety lint rules and pre-commit integration for Python."""
+"""safelint - structural lint rules that keep code simple for AI agents, with pre-commit integration."""
 
 from importlib.metadata import PackageNotFoundError, version
 

@@ -566,9 +566,8 @@ class MissingAssertionsRule(BaseRule):
     def _resolve_min_assertions(self) -> int:
         """Read and validate the ``min_assertions`` config knob.
 
-        Default 1 (any assertion satisfies the rule). Holzmann's rule 5
-        asks for a density of two assertions per function; set
-        ``min_assertions = 2`` for the paper's threshold. Strict type
+        Default 1 (any assertion satisfies the rule); set
+        ``min_assertions = 2`` for a denser check. Strict type
         check (``bool`` is an ``int`` subclass, so it is rejected
         explicitly): a TOML typo like ``min_assertions = "2"`` should
         fail loud, not silently compare a string against a count.
@@ -590,7 +589,7 @@ class MissingAssertionsRule(BaseRule):
         """
         if count == 0 and minimum == 1:
             return f"{label} has no assertions"
-        return f"{label} has {count} assertion(s), minimum is {minimum} (Holzmann rule 5 asks for two per function)"
+        return f"{label} has {count} assertion(s), minimum is {minimum}"
 
     def _file_is_test(self, filepath: str, lang_name: str) -> bool:
         """Return True when *filepath* is a file safelint recognises as holding tests."""
@@ -607,8 +606,7 @@ class MissingAssertionsRule(BaseRule):
 
         ``test_functions_only`` is on by default since 2.16.0 (#163): the rule
         fires only on functions it can identify as tests. Setting it to ``false``
-        checks *every* function, which is Holzmann rule 5's production-assertion
-        intent read verbatim; that was the shipped default until 2.16.0 and it
+        checks *every* function, production code included; that was the shipped default until 2.16.0 and it
         made SAFE601 56-92% of all output on four real codebases, because a
         getter, a trait conversion and a migration hook assert nothing by design.
 

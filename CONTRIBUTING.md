@@ -34,7 +34,7 @@ Most contributions to safelint fall into one of three categories. Each has its o
 
 | You want to add… | Read this | What you'll touch |
 |---|---|---|
-| A new **safety rule** (e.g. another Power-of-Ten check) | The "Adding a new rule" checklist below | `src/safelint/rules/`, `core/config.py`, `docs/configuration/rules.md`, every bundled AI-client doc |
+| A new **safety rule** (e.g. another structural check) | The "Adding a new rule" checklist below | `src/safelint/rules/`, `core/config.py`, `docs/configuration/rules.md`, every bundled AI-client doc |
 | A new **AI-client integration** (e.g. JetBrains AI Assistant, a brand-new IDE) | [Adding an AI client](https://shelkesays.github.io/safelint/contributing/adding-an-ai-client/), full walkthrough with a worked example | `src/safelint/_skill_install.py` (one `ClientSpec` append), `src/safelint/skill_files/<client>/`, `tests/test_skill_install.py`, `docs/ai-clients/`, `src/safelint/skill_files/README.md`, `CHANGELOG.md` |
 | A new **language** safelint can lint (e.g. Kotlin, Ruby, Swift) | [Adding a language](https://shelkesays.github.io/safelint/contributing/adding-a-language/), full walkthrough | `src/safelint/languages/<lang>.py`, the Tree-sitter grammar dependency in `pyproject.toml`, per-rule audit, `tests/`, `docs/configuration/`, every bundled AI-client doc |
 

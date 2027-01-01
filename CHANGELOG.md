@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **SafeLint no longer describes itself as an adaptation of Holzmann's "Power of Ten" (#268).** The tool has grown well past the paper's ten rules (nine languages, framework presets, seven taint trackers, the 9xx framework band), and framing every rule as a descendant of one of the ten undersold it. It now presents itself by what it is for: keeping a codebase simple and uniform enough for an AI agent to work in reliably, hand in hand with ruff, eslint and the other linters a project already uses. The paper keeps a one-line acknowledgement in the README and on the docs home page; every other reference is gone from the docs, the README, the rule docstrings, the config comments, the 14 bundled AI-client skill files and the pre-commit hook description. The README's Power of Ten table is replaced by a "What it checks" table that groups the rules by the problem each one prevents.
+
+  **The Power of Ten docs page is removed**, along with its nav entry, so a bookmark to `/power-of-ten/` now returns 404. Each language page already explains which rules apply there and why the others do not.
+
+  **Rule messages lose their paper citation.** Messages that ended in `(Power of Ten rule N)` or `(Holzmann rule 5 asks for two per function)` no longer carry it, and the two `restricted_pointers` (SAFE313) messages now say what the problem is instead of quoting "rule 9". Anything that matches on the full message text needs updating; codes, rule names, config keys, severities and what each rule reports are unchanged. `safelint --help`'s tagline changes to match.
+
 ## [2.20.0] - 2026-12-30
 
 ### Added

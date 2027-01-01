@@ -2587,7 +2587,7 @@ def test_safe701_does_not_treat_test_prefixed_java_production_as_test(tmp_path: 
 
 
 def test_missing_assertions_min_two_fires_on_single_assert(tmp_path) -> None:
-    """With ``min_assertions = 2`` (Holzmann rule 5), one assertion is not enough."""
+    """With ``min_assertions = 2``, one assertion is not enough."""
     sample = tmp_path / "one.py"
     sample.write_text("def f(x):\n    assert x > 0\n    return x\n", encoding="utf-8")
     config = deep_merge(DEFAULTS, {"rules": {"missing_assertions": {"enabled": True, "test_functions_only": False, "min_assertions": 2}}})

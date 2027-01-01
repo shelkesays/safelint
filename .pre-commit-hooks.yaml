@@ -1,8 +1,8 @@
 - id: safelint
-  name: SafeLint (Holzmann safety rules)
+  name: SafeLint
   description: >
-    Checks source files against safety-critical coding rules inspired by
-    Gerard J. Holzmann's Power of Ten (NASA/JPL). Catches oversized functions,
+    Structural lint rules that keep code simple and uniform enough for AI
+    agents (and people) to work in reliably. Catches oversized functions,
     deep nesting, bare excepts, global mutation, unbounded loops, and more.
     Every supported language ships as an opt-in extra in v2.0.0+ - pick the
     matching one via ``additional_dependencies`` in your

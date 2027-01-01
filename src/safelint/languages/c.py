@@ -3,14 +3,12 @@
 Registers C as a supported language and exposes the Tree-sitter node type
 constants rules will use for type-checking nodes.
 
-Scope: C is Holzmann's original target language, so several "Power of Ten"
-clauses that every other language *adapts away* apply literally here. C
-ports the 16 cross-language rules and adds **five new C-only rules** that
-finally express those clauses directly: SAFE106 ``nonlocal_jumps`` (rule 1 -
-``goto`` / ``setjmp``), SAFE310 ``dynamic_allocation`` (rule 3 -
-``malloc``-family), SAFE311 ``complex_macro`` and SAFE312
-``conditional_compilation`` (rule 8 - the real preprocessor), and SAFE313
-``restricted_pointers`` (rule 9 - pointer levels / function pointers).
+Scope: C has constructs no other supported language has, so it ports the 16
+cross-language rules and adds **five C-only rules** for them: SAFE106
+``nonlocal_jumps`` (``goto`` / ``setjmp``), SAFE310 ``dynamic_allocation``
+(``malloc``-family), SAFE311 ``complex_macro`` and SAFE312
+``conditional_compilation`` (the preprocessor), and SAFE313
+``restricted_pointers`` (pointer levels / function pointers).
 
 ``.h`` ownership: ``.h`` headers register to C. A C++ project that uses
 ``.h`` headers gets them linted as C (content sniffing is out of scope); the

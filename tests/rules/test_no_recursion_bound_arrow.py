@@ -39,7 +39,7 @@ from safelint.core.config import DEFAULTS, deep_merge
 from safelint.core.engine import SafetyEngine
 
 
-_RECURSION_MESSAGE = 'Function "{name}" calls itself; recursion has no guaranteed stack bound (Power of Ten rule 1) - refactor to an explicit loop or worklist'
+_RECURSION_MESSAGE = 'Function "{name}" calls itself; recursion has no guaranteed stack bound - refactor to an explicit loop or worklist'
 
 
 def _safe105(sample: Path) -> list[str]:

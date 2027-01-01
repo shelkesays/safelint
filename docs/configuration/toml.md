@@ -447,20 +447,20 @@ Week 1  - mode: local,  fail_on: error    - get used to the tool, fix errors onl
 Week 4  - mode: ci,     fail_on: warning  - enforce warnings in CI
 Later   - enable opt-in rules as needed:
           - dataflow:   tainted_sink, return_value_ignored, null_dereference
-          - rule 8/10:  dynamic_code_execution, blanket_suppression (all languages)
+          - analysers:  dynamic_code_execution, blanket_suppression (all languages)
           - Rust:       interior_mutable_static and the other Rust-only rules
           - Go:         empty_error_check, panic_calls_outside_tests
           - PHP:        global_state (PHP is the first non-Python language it
                         applies to; no PHP-only rules, all PHP coverage is shared)
           - C:          dynamic_allocation, complex_macro, conditional_compilation,
-                        restricted_pointers (the rule 3 / 8 / 9 "homecoming";
+                        restricted_pointers (goto, heap, macros, pointers;
                         nonlocal_jumps is already on at warning severity)
           - C++:        the C-family rules above (widened) plus raw_new_delete
                         and dangerous_casts (modern-ownership / cast safety)
           - test discipline: missing_assertions (scoped to tests by default
                         since 2.16.0; set test_functions_only = false to require
                         assertions in every function, and min_assertions = 2 for
-                        the Holzmann density), test_existence, test_coupling
+                        a denser check), test_existence, test_coupling
 ```
 
 All of the opt-in rules listed above are off by default; see the [Rules reference](rules.md) for each rule's config knobs. `no_recursion` (SAFE105) and the C-family `nonlocal_jumps` (SAFE106) are the rules that are **on by default** (at `warning` severity), so no opt-in step is needed for them.

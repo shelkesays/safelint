@@ -1,15 +1,15 @@
 """dynamic_code_execution rule (SAFE309): flag runtime code generation / reflection.
 
-Holzmann's Power-of-Ten rule 8 restricts the preprocessor because textual code
-generation defeats static analysis: a tool cannot reason about code that does
-not exist until runtime. The modern-language equivalent is ``eval`` /
+Runtime code generation defeats static analysis: a reader, an AI agent or a
+tool cannot reason about code that does
+not exist until runtime. The common forms are ``eval`` /
 ``exec``-style dynamic execution and reflection (``Class.forName`` /
 ``Method.invoke``). SAFE309 is **structural** - it flags the construct wherever
 it appears, with no dataflow. That is the difference from SAFE801
 (``tainted_sink``), which fires only when user input demonstrably reaches one
 of these sinks. The two are complementary and may both fire on the same line;
 an untainted ``eval(config_string)`` still destroys analysability, which is
-what rule 8 cares about.
+what this rule cares about.
 
 Disabled by default: reflection-heavy frameworks (Java) and legitimate plugin
 loaders would otherwise be noisy.
@@ -209,7 +209,7 @@ _MATCHERS: dict[str, Callable[[tree_sitter.Node, frozenset[str]], str | None]] =
 
 
 class DynamicCodeExecutionRule(BaseRule):
-    """Flag dynamic code execution / reflection constructs (Power of Ten rule 8)."""
+    """Flag dynamic code execution / reflection constructs."""
 
     name = "dynamic_code_execution"
     code = "SAFE309"
@@ -234,7 +234,7 @@ class DynamicCodeExecutionRule(BaseRule):
                     self._make_violation_for_node(
                         filepath,
                         node,
-                        f'"{name}" performs dynamic code execution / reflection - this defeats static analysis (Power of Ten rule 8); prefer a static dispatch where possible',
+                        f'"{name}" performs dynamic code execution / reflection - this defeats static analysis; prefer a static dispatch where possible',
                     )
                 )
         return violations

@@ -600,7 +600,7 @@ _EXPECTED_LANGUAGES: dict[str, tuple[str, ...]] = {
     # Go-only language-idiom rules.
     "EmptyErrorCheckRule": ("go",),  # SAFE209
     "PanicCallsOutsideTestsRule": ("go",),  # SAFE211
-    # C-family rules - the "Power of Ten homecoming" (1xx / 3xx bands). All
+    # C-family rules (1xx / 3xx bands). All
     # five widen to ``("c", "cpp")`` (tree-sitter-cpp is a superset of
     # tree-sitter-c, so the structural checks carry over unchanged).
     "NonlocalJumpsRule": ("c", "cpp"),  # SAFE106

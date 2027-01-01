@@ -146,9 +146,9 @@ else:
         _UNAVAILABLE_EXTRA_NAMES[_ext] = _php_mod.EXTRA_NAME
 
 # C - only register if ``tree-sitter-c`` is installed (i.e. the ``[c]`` or
-# ``[all]`` extra was selected). C is Holzmann's original language: it ports
-# the 16 cross-language rules and adds five C-only rules (SAFE106 / SAFE310-313)
-# that express the Power-of-Ten clauses every other language adapts away. ``.h``
+# ``[all]`` extra was selected). C ports the 16 cross-language rules
+# and adds five C-only rules (SAFE106 / SAFE310-313) for goto, heap allocation,
+# the preprocessor and pointers. ``.h``
 # headers register to C (a C++ project's ``.h`` files lint as C; documented).
 # Same shape as the blocks above - keep them parallel so future drift is
 # grep-able.

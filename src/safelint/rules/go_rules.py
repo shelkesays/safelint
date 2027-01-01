@@ -185,7 +185,7 @@ class PanicCallsOutsideTestsRule(BaseRule):
                 self._make_violation_for_node(
                     filepath,
                     node,
-                    f'"{name}()" called outside a test - production code should return an error, not unwind the stack (Power of Ten rule 1)',
+                    f'"{name}()" called outside a test - production code should return an error, not unwind the stack',
                 )
             )
         return violations

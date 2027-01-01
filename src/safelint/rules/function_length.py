@@ -123,8 +123,8 @@ class FunctionLengthRule(BaseRule):
 
     Three counting modes are supported via the ``count_mode`` config key:
 
-    * ``"lines"`` (default) - inclusive source line span. Holzmann's
-      original "fits on a printed page" framing. Matches what humans
+    * ``"lines"`` (default) - inclusive source line span, the
+      "fits on one screen" framing. Matches what humans
       see in their editor; counts blank lines and comments. Easy to
       understand but game-able by reformatting (split a line, add
       blanks, etc.).

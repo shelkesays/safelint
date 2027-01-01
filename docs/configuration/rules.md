@@ -23,7 +23,7 @@ For top-level config keys (`mode`, `ignore`, `per_file_ignores`, …) see the [C
 - **Go** (`.go`), new in v2.5.0. 17 cross-language rules apply (the 14 all-language core plus SAFE302 / SAFE309 / SAFE401, which Go shares with Python / JS / TS / Java / PHP but Rust skips) and 2 Go-only rules cover Go-idiom patterns: SAFE209 (`empty_error_check`, the empty `if err != nil {}` swallow) and SAFE211 (`panic_calls_outside_tests`). SAFE601 (`missing_assertions`) was registered for Go in v2.16.0: Go has no production assertion idiom, so the rule only makes sense there as the "tests must assert something" guard that `test_functions_only` now gives by default, counting the `*testing.T` failure API and testify by receiver. 6 rules deliberately skipped for Go because their semantics don't translate cleanly (no try/catch, no `global` keyword, no `var` hoisting, no chained-nullable idiom). Headline Go adaptations: the bare `for {}` infinite loop (SAFE501), the sibling `foo_test.go` convention (SAFE701 / SAFE702), the `_ = f()` explicit-discard exemption (SAFE802), and the `defer x.Close()` resource form (SAFE401). See [Go](../languages/go.md) for the full language reference.
 - **PHP** (`.php`), new in v2.6.0. 21 rules apply and only 2 are skipped (SAFE201 `bare_except` and SAFE305 `wide_scope_declaration`), the widest rule coverage of any non-Python language because PHP ports the largest share of the existing rule set. PHP is the **first non-Python home for SAFE301 (`global_state`)**: PHP has a literal `global` keyword, so the rule fires on `global $config;`-style declarations exactly as it does on Python. PHP also has try/catch (SAFE202 / SAFE203 apply), `eval` and dynamic-call surfaces (SAFE309), and resource lifecycles (SAFE401). Headline PHP highlights: the `@`-operator error-suppression idiom, superglobal taint sources (`$_GET` / `$_POST` / `$_REQUEST` / etc.) feeding SAFE801, and the `break N;` / `continue N;` multi-level loop forms. Per-framework *defaults* are switchable via the [`[tool.safelint.php] framework = "..."`](../languages/php.md#framework-presets) preset (`vanilla` / `laravel`), which enables the shared `SAFE905-909` framework rules. See [PHP](../languages/php.md) for the full language reference.
 
-- **C** (`.c`, `.h`), new in v2.7.0. Holzmann's original target language. 21 rules apply: the 16 cross-language ports plus **5 new C-family rules** (the "homecoming", shared with C++) that express clauses every other language adapts away - SAFE106 (`nonlocal_jumps`, `goto` / `setjmp`), SAFE310 (`dynamic_allocation`, the `malloc` family), SAFE311 (`complex_macro`) and SAFE312 (`conditional_compilation`) for the preprocessor, and SAFE313 (`restricted_pointers`). SAFE106 is the only one enabled by default (warning severity, because `goto err` cleanup is idiomatic); the other four are opt-in. `.h` headers are linted as C. 7 rules are skipped: SAFE201/202/203, SAFE301 and SAFE305 (semantics don't translate) plus SAFE401 and SAFE803 (documented gaps - C cleanup and nil analysis need flow analysis). See [C](../languages/c.md) for the full language reference.
+- **C** (`.c`, `.h`), new in v2.7.0. 21 rules apply: the 16 cross-language ports plus **5 new C-family rules** (shared with C++) for constructs no other supported language has: SAFE106 (`nonlocal_jumps`, `goto` / `setjmp`), SAFE310 (`dynamic_allocation`, the `malloc` family), SAFE311 (`complex_macro`) and SAFE312 (`conditional_compilation`) for the preprocessor, and SAFE313 (`restricted_pointers`). SAFE106 is the only one enabled by default (warning severity, because `goto err` cleanup is idiomatic); the other four are opt-in. `.h` headers are linted as C. 7 rules are skipped: SAFE201/202/203, SAFE301 and SAFE305 (semantics don't translate) plus SAFE401 and SAFE803 (documented gaps - C cleanup and nil analysis need flow analysis). See [C](../languages/c.md) for the full language reference.
 - **C++** (`.cpp`, `.cxx`, `.cc`, `.hpp`, `.hxx`, `.hh`), new in v2.8.0. Builds on C: the five C-family rules widen to C and C++, plus C++ gains its `try` / `catch` / `throw` rules (SAFE201 catch-all, SAFE202, SAFE203) and **two new C++-only rules** - SAFE315 (`raw_new_delete`) and SAFE316 (`dangerous_casts`). 26 rules apply. Plain `.h` headers are linted as C; use `.hpp` / `.hxx` / `.hh` for C++ headers. See [C++](../languages/cpp.md) for the full language reference.
 
 ### Planned
@@ -46,7 +46,7 @@ No languages are currently on the near-term roadmap. SafeLint's registry-driven 
 | **Python / PHP framework presets only** | 5 | SAFE905 (`debug_mode_enabled`), SAFE906 (`mass_assignment`), SAFE907 (`unvalidated_request_input`), SAFE908 (`csrf_protection_disabled`), SAFE909 (`hardcoded_secret`); all default-disabled, enabled by the Python / PHP framework presets (Django / Laravel enable all five; Flask enables SAFE905 + SAFE907 + SAFE909; FastAPI enables SAFE905 + SAFE907; `pydantic = true` enables SAFE906). The non-Java analogue of the Spring `SAFE9xx` rules. |
 | **Rust-only** | 11 | SAFE110 (`needless_mut`), SAFE112 (`unchecked_arithmetic_on_input`), SAFE204 (`panic_macros_outside_tests`), SAFE205 (`lock_poisoning_ignored`), SAFE206 (`silent_result_discard`, the Rust analogue of SAFE202), SAFE207 (`unlogged_error_branch`, the Rust analogue of SAFE203), SAFE208 (`result_unwrap_outside_tests`), SAFE306 (`dangerous_mem_ops`), SAFE307 (`interior_mutable_static`), SAFE308 (`truncating_as_cast`), SAFE602 (`undocumented_unsafe`); all default-disabled. |
 | **Go-only** | 2 | SAFE209 (`empty_error_check`, the Go analogue of SAFE206), SAFE211 (`panic_calls_outside_tests`, the Go analogue of SAFE204); both default-disabled. |
-| **C-family** (C and C++) | 5 | SAFE106 (`nonlocal_jumps`, `goto` / `setjmp`; **enabled at warning severity**), SAFE310 (`dynamic_allocation`; on C++ also `new` / `delete`), SAFE311 (`complex_macro`), SAFE312 (`conditional_compilation`), SAFE313 (`restricted_pointers`; smart pointers exempt on C++); the last four default-disabled. The Power-of-Ten clauses (rules 1, 3, 8, 9) every other language adapts away. |
+| **C-family** (C and C++) | 5 | SAFE106 (`nonlocal_jumps`, `goto` / `setjmp`; **enabled at warning severity**), SAFE310 (`dynamic_allocation`; on C++ also `new` / `delete`), SAFE311 (`complex_macro`), SAFE312 (`conditional_compilation`), SAFE313 (`restricted_pointers`; smart pointers exempt on C++); the last four default-disabled. |
 | **C++-only** | 2 | SAFE315 (`raw_new_delete`), SAFE316 (`dangerous_casts`); both default-disabled. Modern-C++ ownership / type-safety idioms (3xx band). |
 
 The engine's per-language dispatch automatically skips rules whose `language` tuple doesn't include the active file's language. There's no manual configuration to do, drop a `.py` file in a JS / TS project (or vice versa) and the right rules fire on each.
@@ -144,14 +144,14 @@ These check the shape of your functions. They are cheap to run and always go fir
 
 **What it flags:** Functions longer than `max_lines` (interpreted under the configured `count_mode`). Cross-language.
 
-Long functions are hard to read, test, and reason about. The Holzmann rule says a function should fit on one printed page.
+Long functions are hard to read, test, and reason about. A function should fit on one screen.
 
 | Option | Default | Description |
 |---|---|---|
 | `enabled` | `true` | Turn rule on/off |
 | `severity` | `"error"` | `"error"` or `"warning"` |
 | `max_lines` | `60` | Maximum allowed function size (units depend on `count_mode`) |
-| `count_mode` | `"lines"` | How to measure size: `"lines"` (raw source lines incl. blanks/comments, Holzmann's original framing), `"logical_lines"` (lines minus blanks and pure-comment lines, less game-able), or `"statements"` (count Python statement nodes, robust to formatting, equivalent to ruff's `PLR0915`). *Added in 1.8.0.* |
+| `count_mode` | `"lines"` | How to measure size: `"lines"` (raw source lines incl. blanks/comments, the "fits on one screen" framing), `"logical_lines"` (lines minus blanks and pure-comment lines, less game-able), or `"statements"` (count Python statement nodes, robust to formatting, equivalent to ruff's `PLR0915`). *Added in 1.8.0.* |
 | `skip_test_code` | `true` | Skip files recognised as test code - [see above](#test-code-is-skipped-by-six-rules). *Added in 2.15.0.* |
 | `test_dirs` | `["tests", "test", "__tests__", "spec"]` | Directories treated as test code. *Added in 2.15.0.* |
 
@@ -259,7 +259,7 @@ max_complexity = 10
 
 **What it flags:** Functions that call themselves directly. Cross-language.
 
-Holzmann's Power of Ten rule 1 ("restrict all code to very simple control flow constructs") bans recursion outright: recursion without a guaranteed bound makes the call stack an unbounded resource, so worst-case depth (and therefore termination and memory behaviour) cannot be proven by inspection. An explicit loop with a worklist makes the bound visible.
+Recursion is banned outright to keep control flow simple: recursion without a guaranteed bound makes the call stack an unbounded resource, so worst-case depth (and therefore termination and memory behaviour) cannot be proven by inspection. An explicit loop with a worklist makes the bound visible.
 
 The rule fires on **direct self-recursion** - a function whose body contains a call to its own name, either bare (`fact(n - 1)`) or self-qualified (`self.walk(...)` in Python / Rust, `this.walk(...)` in JS / TS / Java). A call on a different receiver (`other.walk(...)`) does not fire. In JavaScript and TypeScript the name may come from the `const` / `let` / `var` binding holding a function expression, so `const fact = (n) => n * fact(n - 1)` reports since 2.17.1 (see below). **Indirect / mutual recursion** (`a` calls `b` calls `a`) stays out of scope: it needs a call graph.
 
@@ -313,7 +313,7 @@ void expectContents(Collection<E> expected) { ... }
 ```
 SAFE105 Function "expectContents" calls "expectContents", which is overloaded in this type, so
         the target cannot be resolved without type information; if it is this method, recursion
-        has no guaranteed stack bound (Power of Ten rule 1) - refactor to an explicit loop or
+        has no guaranteed stack bound - refactor to an explicit loop or
         worklist
 ```
 
@@ -337,11 +337,11 @@ severity = "warning"
 
 ### SAFE106: `nonlocal_jumps`
 
-**What it flags:** `goto` statements and `setjmp` / `longjmp` family calls. **C and C++**, new in v2.7.0 (widened to C++ in v2.8.0). This is Holzmann's rule 1 ("restrict all code to very simple control flow constructs") expressed literally - C and C++ are the registered languages with `goto` / `setjmp`.
+**What it flags:** `goto` statements and `setjmp` / `longjmp` family calls. **C and C++**, new in v2.7.0 (widened to C++ in v2.8.0). Non-local jumps bypass structured control flow; C and C++ are the registered languages with `goto` / `setjmp`.
 
 `goto` and the `setjmp` / `longjmp` non-local-jump pair bypass structured control flow, so worst-case control paths cannot be reasoned about by inspection. The rule fires on every `goto_statement` and every call to a configured non-local-jump function (`setjmp` / `longjmp` / `sigsetjmp` / `siglongjmp`).
 
-**Enabled by default at `warning` severity.** The paper bans `goto` outright, but the `goto err` cleanup chain is pervasive, idiomatic C; shipping it as a non-blocking warning surfaces every jump without breaking `--fail-on=error` builds. Annotate a sanctioned cleanup with `// nosafe: SAFE106`.
+**Enabled by default at `warning` severity.** A strict reading bans `goto` outright, but the `goto err` cleanup chain is pervasive, idiomatic C; shipping it as a non-blocking warning surfaces every jump without breaking `--fail-on=error` builds. Annotate a sanctioned cleanup with `// nosafe: SAFE106`.
 
 | Option | Default | Description |
 |---|---|---|
@@ -576,7 +576,7 @@ severity = "warning"
 
 ### SAFE302: `global_mutation`
 
-**What it flags:** shared module / global mutable state. Cross-language (Python, JavaScript, TypeScript, Java), the *intent* (Holzmann rule 6: declare data at the smallest possible scope) is the same, but the syntactic shape differs per language.
+**What it flags:** shared module / global mutable state. Cross-language (Python, JavaScript, TypeScript, Java), the *intent* (declare data at the smallest possible scope) is the same, but the syntactic shape differs per language.
 
 **Python:** by default, functions that declare `global x` and then assign to `x`. With `strict = true`, *any* `global` declaration is flagged regardless of whether a write follows. This is stricter than `SAFE301`. The default behaviour is more nuanced than ruff's `PLW0603` (which fires on any `global`); set `strict = true` if your team's policy is to ban the keyword entirely.
 
@@ -655,7 +655,7 @@ const cache = buildCache();   // module-level setup is fine; not flagged
 
 **What it flags:** Functions with "pure-sounding" names that perform I/O. Cross-language.
 
-A function named `calculate_total` (Python) or `calculateTotal` (JavaScript) implies it just computes and returns a value. If it secretly calls `open()` / `print()` / `input()` (Python) or `console.log` / `fetch` / `fs.readFile` (JavaScript), it is hiding a side effect. This is a core Holzmann risk, callers cannot reason about the function's behaviour. The prefix-match check is case-insensitive on the lowercased function name, so it works equally on `snake_case` (Python convention) and `camelCase` (JavaScript convention).
+A function named `calculate_total` (Python) or `calculateTotal` (JavaScript) implies it just computes and returns a value. If it secretly calls `open()` / `print()` / `input()` (Python) or `console.log` / `fetch` / `fs.readFile` (JavaScript), it is hiding a side effect. Callers cannot reason about the function's behaviour. The prefix-match check is case-insensitive on the lowercased function name, so it works equally on `snake_case` (Python convention) and `camelCase` (JavaScript convention).
 
 | Option | Default | Description |
 |---|---|---|
@@ -764,7 +764,7 @@ function logOrder(order) {              // name contains ``log``, exempt
 
 **What it flags:** `var` declarations whose **function-scope hoisting is observable** - that is, where replacing `var` with `let` would change what the code does. **JS-family only** (JavaScript and TypeScript, including `.tsx` / `.as`): `var` carries the same hazard in TypeScript, while Python has no `var` / `let` / `const` distinction.
 
-`var` is **function-scoped**: a `var` declared inside one branch of an `if` is visible throughout the entire enclosing function (and at module top, throughout the module), because the declaration is hoisted to the top of its containing function. `let` and `const` are **block-scoped**: they only exist inside the `{ ... }` they're declared in. The rule's intent matches Holzmann Power-of-Ten Rule 6 ("declare variables at the smallest possible scope") translated to JS's actual scope-control mechanism.
+`var` is **function-scoped**: a `var` declared inside one branch of an `if` is visible throughout the entire enclosing function (and at module top, throughout the module), because the declaration is hoisted to the top of its containing function. `let` and `const` are **block-scoped**: they only exist inside the `{ ... }` they're declared in. The rule asks for variables at the smallest possible scope, using JS's actual scope-control mechanism.
 
 *Changed in 2.16.0.* The rule used to report **every** `var`. That inverted its own value: on Express 1748 of 1960 default findings (89%, across 136 of 141 files) were SAFE305, so the handful of `var`s whose hoisting actually bites were indistinguishable from the rest, and the other ten rules were drowned out ([#201](https://github.com/shelkesays/safelint/issues/201)). A module-scope `var path = require("node:path")` has no observable difference from `const`; there is nothing to fix, so there is nothing to report.
 
@@ -901,7 +901,7 @@ function doubleEach(arr) {
 
 **What it flags:** runtime code generation and reflection. Python, JavaScript, TypeScript, Java. Disabled by default.
 
-Holzmann's rule 8 restricts the preprocessor because textual code generation defeats static analysis: a tool cannot reason about code that does not exist until runtime. The modern equivalent is `eval` / `exec`-style execution and reflection. SAFE309 is **structural**, it flags the construct wherever it appears, with no dataflow. That is the difference from SAFE801 (`tainted_sink`), which fires only when user input demonstrably reaches one of these sinks. The two are complementary and may both fire on the same line; an untainted `eval(config_string)` still destroys analysability, which is what rule 8 cares about.
+Runtime code generation defeats static analysis: a reader, an AI agent or a tool cannot reason about code that does not exist until runtime. The common forms are `eval` / `exec`-style execution and reflection. SAFE309 is **structural**, it flags the construct wherever it appears, with no dataflow. That is the difference from SAFE801 (`tainted_sink`), which fires only when user input demonstrably reaches one of these sinks. The two are complementary and may both fire on the same line; an untainted `eval(config_string)` still destroys analysability, which is what this rule cares about.
 
 Per-language defaults (call names):
 
@@ -938,7 +938,7 @@ enabled = true
 
 ### SAFE310: `dynamic_allocation`
 
-**What it flags:** Calls to the heap-allocation / free family. **C and C++**, new in v2.7.0 (widened to C++ in v2.8.0). Holzmann's rule 3 ("do not use dynamic memory allocation after initialisation") expressed literally - on C++ it additionally flags `new` / `delete` expressions.
+**What it flags:** Calls to the heap-allocation / free family. **C and C++**, new in v2.7.0 (widened to C++ in v2.8.0). No dynamic memory allocation after initialisation, so memory behaviour is bounded and visible; on C++ it additionally flags `new` / `delete` expressions.
 
 Fires on every call to a configured allocator (`malloc` / `calloc` / `realloc` / `aligned_alloc` / `free` / `strdup`). **Disabled by default** - embedded and safety-critical projects opt in; most application C uses the heap freely. Pre-allocate fixed pools / arenas at init and hand out slots to satisfy the rule.
 
@@ -966,9 +966,9 @@ allocation_calls_cpp = ["malloc", "calloc", "realloc", "aligned_alloc", "free", 
 
 ### SAFE311: `complex_macro`
 
-**What it flags:** Preprocessor macros that are not simple, complete syntactic units. **C and C++**, new in v2.7.0 (widened to C++ in v2.8.0). Holzmann's rule 8 ("limit the preprocessor to header files and simple macros").
+**What it flags:** Preprocessor macros that are not simple, complete syntactic units. **C and C++**, new in v2.7.0 (widened to C++ in v2.8.0). The preprocessor should be limited to header files and simple macros, because a reader (or an agent) sees the code before expansion.
 
-Fires on function-like macros that use token pasting (`##`) or variadic `__VA_ARGS__`, and on object-like macros whose replacement text is not a balanced syntactic unit (heuristic: unbalanced `()` / `{}` / `[]`, ignoring brackets inside string and character literals). Mutually recursive macro definitions (the paper's third banned construct) are not detected; that needs macro-table analysis. **Disabled by default.**
+Fires on function-like macros that use token pasting (`##`) or variadic `__VA_ARGS__`, and on object-like macros whose replacement text is not a balanced syntactic unit (heuristic: unbalanced `()` / `{}` / `[]`, ignoring brackets inside string and character literals). Mutually recursive macro definitions are not detected; that needs macro-table analysis. **Disabled by default.**
 
 ```toml
 # pyproject.toml
@@ -984,7 +984,7 @@ enabled = true
 
 ### SAFE312: `conditional_compilation`
 
-**What it flags:** `#if` / `#ifdef` / `#ifndef` directives beyond the include-guard idiom. **C and C++**, new in v2.7.0 (widened to C++ in v2.8.0). Holzmann's rule 8 again: each conditional-compilation directive doubles the number of build configurations that must be tested (2^n versions from n flags).
+**What it flags:** `#if` / `#ifdef` / `#ifndef` directives beyond the include-guard idiom. **C and C++**, new in v2.7.0 (widened to C++ in v2.8.0). Each conditional-compilation directive doubles the number of build configurations that must be tested (2^n versions from n flags).
 
 An `#ifndef X` + `#define X` pair (a header include guard) is exempt; the matching `#define` must be the first substantive statement of the block, with comments (e.g. an SPDX / licence header) and `#pragma` lines (a belt-and-braces `#pragma once`) allowed in between. Every other `#if` / `#ifdef` / `#ifndef` fires. **Disabled by default.** Prefer runtime configuration over compile-time flags.
 
@@ -1002,7 +1002,7 @@ enabled = true
 
 ### SAFE313: `restricted_pointers`
 
-**What it flags:** Declarators with more than one level of pointer indirection (`int **p`) and function-pointer declarators (`void (*fp)(int)`). **C and C++**, new in v2.7.0 (widened to C++ in v2.8.0; smart pointers exempt on C++). Holzmann's rule 9 ("limit pointer use to a single dereference, and do not use function pointers") expressed literally. The check is syntactic (declarator shape only): a pointer level hidden behind a `typedef` or a macro is not counted - the paper's no-hidden-dereference clause needs type resolution and is a documented gap.
+**What it flags:** Declarators with more than one level of pointer indirection (`int **p`) and function-pointer declarators (`void (*fp)(int)`). **C and C++**, new in v2.7.0 (widened to C++ in v2.8.0; smart pointers exempt on C++). Pointer use is limited to a single dereference, with no function pointers, so every access and every call target is visible. The check is syntactic (declarator shape only): a pointer level hidden behind a `typedef` or a macro is not counted - catching a hidden dereference needs type resolution and is a documented gap.
 
 **Disabled by default** - it is deliberately strict (`char **argv` fires too). Opt in for the highest-assurance profiles; collapse multi-level pointers behind a struct or out-parameter, and replace function pointers with tagged dispatch.
 
@@ -1026,7 +1026,7 @@ Two C++-only rules capture modern-C++ ownership / type-safety idioms that have n
 
 **What it flags:** Every `new` and `delete` expression. **C++-only.** The modern-ownership rule: prefer `std::make_unique` / `std::make_shared` and RAII so a scoped owner releases memory automatically and cannot be forgotten on an early return or exception. `std::make_unique` / `std::make_shared` contain no `new` expression and never fire; a raw `new` inside a `std::unique_ptr<T>(new T)` argument still fires (prefer `make_unique`).
 
-It **overlaps the widened SAFE310** (`dynamic_allocation`) by design: SAFE310 is the Holzmann no-allocation-after-init posture (embedded / safety-critical), SAFE315 the ownership posture (leak safety). Enabling both double-reports a raw `new`, the same intentional overlap as SAFE205 / SAFE208.
+It **overlaps the widened SAFE310** (`dynamic_allocation`) by design: SAFE310 is the no-allocation-after-init posture (embedded / safety-critical), SAFE315 the ownership posture (leak safety). Enabling both double-reports a raw `new`, the same intentional overlap as SAFE205 / SAFE208.
 
 ```toml
 # pyproject.toml
@@ -1255,9 +1255,9 @@ function poll() {
 
 **What it flags:** Functions with fewer than `min_assertions` assertions. Cross-language.
 
-Based on Holzmann rule 5: the paper asks for an assertion density averaging a minimum of **two** assertions per function. The rule defaults to `min_assertions = 1` (any assertion satisfies it) to keep noise low; paper-strict projects set `min_assertions = 2`. Disabled by default because many functions legitimately have no assertions (e.g. simple data transformations).
+The rule defaults to `min_assertions = 1` (any assertion satisfies it) to keep noise low; projects that want a denser check set `min_assertions = 2`. Disabled by default because many functions legitimately have no assertions (e.g. simple data transformations).
 
-Two further clauses of the paper's rule 5 are intentionally out of scope: assertions must be **side-effect free** (safelint does not analyse assertion expressions for effects), and a trivially-true assertion (`assert True`) **counts toward the threshold** even though the paper disallows assertions a static checker can prove never fail. Both need analysis machinery (effect inference, constant propagation) that does not fit a structural rule; review remains the guard there.
+Two stricter checks are intentionally out of scope: assertions must be **side-effect free** (safelint does not analyse assertion expressions for effects), and a trivially-true assertion (`assert True`) **counts toward the threshold** even though a checker could prove it never fails. Both need analysis machinery (effect inference, constant propagation) that does not fit a structural rule; review remains the guard there.
 
 Python counts the AST `assert_statement` (built-in keyword) **and** *calls* to a configured set of assertion-method names (`assertion_calls`), so unittest / Django `TestCase` bodies that assert only via `self.assertEqual(...)` / `self.assertRaises(...)` and pytest bodies using `pytest.raises(...)` / `pytest.warns(...)` are recognised instead of being flagged as assertion-less. The default set covers the unittest `assert*` surface (`assertEqual`, `assertTrue`, `assertRaises`, `assertIn`, `assertIsNone`, `fail`, ...) plus pytest's `raises` / `warns`; `call_name` strips the receiver, so `self.assertEqual` and `pytest.raises` match on the bareword. Add project-specific assertion helpers through `extend_assertion_calls`.
 
@@ -1272,7 +1272,7 @@ JavaScript has no built-in `assert` keyword, so the rule walks for *calls* to a 
 
 **Scoping to test functions only.** *Default since 2.16.0.* `test_functions_only` is **on**, so the rule reads SAFE601 as "a test must actually assert something": production code that validates by raising, and fixtures / `setUp` / helper methods that legitimately have no assertions, are skipped, while a test that asserts nothing - a genuinely broken test - still fires.
 
-It was off until 2.16.0, which enforced the paper's intent literally (assertions in *every* function) and made SAFE601 **56-92% of all output** on four real codebases: 557 of 987 findings on a Python service (every one in a non-test file, across 126 production modules), 157 of 233 on spring-petclinic, 154 of 232 on a JavaScript app, 624 of 679 on a Rust binary. A getter, a trait conversion and a migration hook assert nothing by design, so the findings that mattered were indistinguishable from the ones that did not. Set `test_functions_only = false` for the paper reading.
+It was off until 2.16.0, which required assertions in *every* function and made SAFE601 **56-92% of all output** on four real codebases: 557 of 987 findings on a Python service (every one in a non-test file, across 126 production modules), 157 of 233 on spring-petclinic, 154 of 232 on a JavaScript app, 624 of 679 on a Rust binary. A getter, a trait conversion and a migration hook assert nothing by design, so the findings that mattered were indistinguishable from the ones that did not. Set `test_functions_only = false` to require assertions everywhere.
 
 **How a test is identified.** Three routes, because the languages do not agree on what marks a test. The first two also require the file to be a test file (under `test_dirs`, or matching the language's test-filename convention - the same definition SAFE701 / SAFE702 use), since a production `test_connection()` helper is not a test. A marker stands on its own, which is what makes Rust's colocated tests reachable at all.
 
@@ -1301,7 +1301,7 @@ It was off until 2.16.0, which enforced the paper's intent literally (assertions
 |---|---|---|
 | `enabled` | `false` | Disabled by default, opt-in |
 | `severity` | `"warning"` | `"error"` or `"warning"` |
-| `min_assertions` | `1` | Minimum assertions per function; set `2` for the paper's density. *Added in 2.4.0.* |
+| `min_assertions` | `1` | Minimum assertions per function; set `2` for a denser check. *Added in 2.4.0.* |
 | `assertion_calls` | (see default Python list above) | (Python; `_<lang>` for the others.) Assertion call names counted *in addition* to any `assert` keyword. **Replaces** the default list. *Added in 2.12.0.* |
 | `extend_assertion_calls` | `[]` | Names **appended** to the resolved list instead of replacing it. Per language through the same key chain (`extend_assertion_calls_javascript`, ..., and TypeScript inherits the JavaScript one). Mirrors `resource_lifecycle`'s `extend_tracked_functions`. *Added in 2.16.0.* |
 | `assertion_receivers` | `[]`, `["assert", "require"]` for Go | Receivers whose every call counts as an assertion. Go only by default: testify exposes dozens of assertion functions per package, so a name list would go stale and collide with ordinary method names. *Added in 2.16.0.* |
@@ -1331,12 +1331,12 @@ Java, Rust, PHP, C, and C++ have their own `assertion_calls_<lang>` lists (see e
 [tool.safelint.rules.missing_assertions]
 enabled = true
 severity = "warning"
-min_assertions = 2                # Holzmann rule 5 density; default is 1
+min_assertions = 2                # denser check; default is 1
 extend_assertion_calls = ["verify_invariant"]   # Python; APPENDS, so the 66 defaults stay
 # assertion_calls = ["assertEqual", "assertTrue"]  # ...or REPLACE them with exactly this list
 assertion_calls_javascript = ["assert", "expect", "should"]
 extend_assertion_calls_java = ["assertIllegalArgumentException"]   # your own assert* helpers
-# Scoped to tests by default. Set false for the paper's reading (every function):
+# Scoped to tests by default. Set false to check every function:
 # test_functions_only = false
 test_function_prefixes = ["test", "should"]      # per language; Go defaults to ["Test", "Fuzz"]
 test_registration_calls_javascript = ["it", "test", "scenario"]   # your own wrapper
@@ -1398,7 +1398,7 @@ function transfer(amount, src, dst) {
 
 **What it flags:** un-scoped suppressions of *other* analysers. Cross-language (all nine registered languages). Disabled by default.
 
-Holzmann's rule 10 ("compile with all warnings enabled and heed every warning") has a modern failure mode: not disabling warnings at the compiler, but silencing an entire analyser from inside the source. SAFE603 flags the *blanket* forms while leaving *scoped* suppressions alone, because a scoped suppression is a deliberate, auditable decision about one rule.
+Every warning is worth heeding, and the common way to stop heeding them is not to disable warnings at the compiler but to silence an entire analyser from inside the source. SAFE603 flags the *blanket* forms while leaving *scoped* suppressions alone, because a scoped suppression is a deliberate, auditable decision about one rule.
 
 Per language, the blanket forms that fire (and the scoped forms that stay clean):
 
@@ -2292,7 +2292,7 @@ The following 11 rules apply only to Rust source. They cover patterns the cross-
 
 **What it flags:** `let mut x = ...` where `x` is never reassigned, never has `&mut x` taken, and is never used as a method receiver / field-access target / index target. Rust only.
 
-Rust's default-immutable design encourages declaring `mut` only when truly needed. Needless `mut` widens the surface for accidental mutation and obscures which variables are actually meant to change. The rule is conservative - skips when usage is ambiguous (method call, field expression, index expression) to keep false-positive rate low. Mirrors `clippy::needless_mut` for projects without a clippy run. Holzmann rule 6 (smallest scope).
+Rust's default-immutable design encourages declaring `mut` only when truly needed. Needless `mut` widens the surface for accidental mutation and obscures which variables are actually meant to change. The rule is conservative - skips when usage is ambiguous (method call, field expression, index expression) to keep false-positive rate low. Mirrors `clippy::needless_mut` for projects without a clippy run; a binding that never changes should not be declared mutable.
 
 | Option | Default | Description |
 |---|---|---|
@@ -2317,7 +2317,7 @@ println!("{}", x);
 
 **What it flags:** `+` / `-` / `*` (NOT `/` or `%`) where at least one operand is an `identifier` matching an integer-typed function parameter. Rust only.
 
-Rust's bare `+` / `-` / `*` panic on overflow in debug builds and wrap silently in release builds - the worst of both worlds for production reliability. `checked_*` / `wrapping_*` / `saturating_*` make the choice explicit. `/` and `%` are excluded - division by zero is a separate panic-on-debug hazard not addressed by the `checked_*` family the same way. Static-only detection (parameter type annotations); locally-derived integers aren't tracked - `cargo clippy` covers the type-inference version. Holzmann rule 7 (check return values).
+Rust's bare `+` / `-` / `*` panic on overflow in debug builds and wrap silently in release builds - the worst of both worlds for production reliability. `checked_*` / `wrapping_*` / `saturating_*` make the choice explicit. `/` and `%` are excluded - division by zero is a separate panic-on-debug hazard not addressed by the `checked_*` family the same way. Static-only detection (parameter type annotations); locally-derived integers aren't tracked - `cargo clippy` covers the type-inference version.
 
 | Option | Default | Description |
 |---|---|---|
@@ -2481,7 +2481,7 @@ if let Err(e) = save(record) {
 - **A file under a `tests/` directory.** Cargo integration tests get no `#[cfg(test)]` - the directory *is* the gate - so every `.unwrap()` in a `tests/` file was reported. A `tests` component **inside** `src` does not count: `src/tests/helpers.rs` is ordinary crate source in a module named `tests`, and when that module is gated the `#[cfg(test)] mod tests;` in its parent is what says so. Cargo's integration tests sit in a `tests/` that is a sibling of `src`, never within it.
 - **A module gated from its parent.** `#[cfg(test)] mod helpers;` in `lib.rs` gates `helpers.rs` entirely; the attribute lives in the parent file, not the module's own. Only a `mod` named after the file counts, so `#[cfg(test)] mod other;` beside a plain `mod helpers;` does not gate `helpers.rs`.
 
-The broad Holzmann-rule-7 form: catches bare-variable unwraps (`let r = foo(); r.unwrap();`) and unwrap chains the narrower SAFE205 (lock-specific) / SAFE803 (nullable-method-specific) rules don't cover. With all three enabled, `mutex.lock().unwrap()` fires multiple codes - documented intentional overlap; users pick strictness level by enabling subsets. `unwrap_or` / `unwrap_or_default` / `unwrap_or_else` are NOT flagged - they're explicit-default-on-Err, not silent failures.
+The broad "check every result" form: catches bare-variable unwraps (`let r = foo(); r.unwrap();`) and unwrap chains the narrower SAFE205 (lock-specific) / SAFE803 (nullable-method-specific) rules don't cover. With all three enabled, `mutex.lock().unwrap()` fires multiple codes - documented intentional overlap; users pick strictness level by enabling subsets. `unwrap_or` / `unwrap_or_default` / `unwrap_or_else` are NOT flagged - they're explicit-default-on-Err, not silent failures.
 
 | Option | Default | Description |
 |---|---|---|
@@ -2536,7 +2536,7 @@ let x: i8 = i8::try_from(255).unwrap_or(0);
 
 **What it flags:** `static` items whose type provides safe interior mutability, and `lazy_static!` declarations. Rust only. Disabled by default.
 
-Holzmann rule 6 (declare data at the smallest possible scope) bans global mutable state. Rust's `static mut` route requires `unsafe` and is therefore already audit-gated by SAFE602 (`undocumented_unsafe`), but the **idiomatic** route, a plain `static` holding a `Mutex` / `RwLock` / `OnceLock` / `Atomic*` / a `lazy_static!` block, is entirely safe code and invisible to SAFE602. SAFE307 closes that gap.
+Data belongs at the smallest possible scope, so global mutable state is flagged. Rust's `static mut` route requires `unsafe` and is therefore already audit-gated by SAFE602 (`undocumented_unsafe`), but the **idiomatic** route, a plain `static` holding a `Mutex` / `RwLock` / `OnceLock` / `Atomic*` / a `lazy_static!` block, is entirely safe code and invisible to SAFE602. SAFE307 closes that gap.
 
 Two shapes fire: a `static` whose declared type contains an interior-mutability wrapper name as a standalone token (qualified paths like `std::sync::Mutex<T>` match too); and a `lazy_static! { ... }` macro invocation, flagged wholesale because the macro's whole purpose is declaring lazily-initialised statics and its body is an opaque token tree (the same limitation SAFE801 has with `sqlx::query!`). `const` items (immutable by construction) and `static mut` (SAFE602's territory) are not flagged. Word-boundary matching keeps `Lazy` from matching a user type like `LazyLoader`.
 
@@ -2579,7 +2579,7 @@ const MAX_RETRIES: u32 = 5;          // immutable constant, not flagged
 
 **What it flags:** `as u8` / `as i8` / `as u16` / `as i16` / `as u32` / `as i32` / `as u64` / `as i64` / `as f32` casts. Rust only.
 
-Rust's `as` operator silently truncates when the source value doesn't fit in the destination: `1_000_000u32 as u8` returns `64` (low byte), no panic, no error. `TryFrom` / `try_into()` returns `Result<T, TryFromIntError>`, making the failure mode explicit and checked. `isize` / `usize` / `i128` / `u128` / `f64` are NOT flagged as targets (widest types; casts TO them from smaller types don't truncate). Holzmann rule 1 + 7.
+Rust's `as` operator silently truncates when the source value doesn't fit in the destination: `1_000_000u32 as u8` returns `64` (low byte), no panic, no error. `TryFrom` / `try_into()` returns `Result<T, TryFromIntError>`, making the failure mode explicit and checked. `isize` / `usize` / `i128` / `u128` / `f64` are NOT flagged as targets (widest types; casts TO them from smaller types don't truncate).
 
 | Option | Default | Description |
 |---|---|---|
@@ -2680,7 +2680,7 @@ if err != nil {
 
 **What it flags:** `panic(...)` calls in non-`_test.go` files. Go only.
 
-Production Go code should return an `error` up the call stack, not unwind it with `panic`. A `panic` in a library forces every caller to recover or crash, defeating Go's explicit-error contract (Holzmann rule 1, simple control flow). Test files (`_test.go`) are exempt - a `panic` there is an acceptable test-failure signal, mirroring how Rust's SAFE204 exempts `#[test]` / `#[cfg(test)]` contexts.
+Production Go code should return an `error` up the call stack, not unwind it with `panic`. A `panic` in a library forces every caller to recover or crash, defeating Go's explicit-error contract. Test files (`_test.go`) are exempt - a `panic` there is an acceptable test-failure signal, mirroring how Rust's SAFE204 exempts `#[test]` / `#[cfg(test)]` contexts.
 
 The flagged call set is configurable; add the resolved barewords `Fatal` / `Fatalf` / `Exit` if your project treats `log.Fatal*` / `os.Exit` as panic-equivalent.
 
